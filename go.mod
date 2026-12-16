@@ -8,7 +8,7 @@ require github.com/pelletier/go-toml/v2 v2.4.3
 
 require github.com/wailsapp/wails/v3 v3.1.0
 
-require golang.org/x/sys v0.49.0
+require golang.org/x/sys v0.51.0
 
 require (
 	github.com/Microsoft/go-winio v0.6.4
