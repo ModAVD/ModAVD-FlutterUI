@@ -761,19 +761,16 @@ func ValidateFPSFor(k engine.Kind, fps *int) (int, bool, error) {
 	return *fps, false, nil
 }
 
-// CheckNextResources validates explicit CPU and refresh settings before
-// launch, without rewriting them. Absence and the legacy zero refresh rate
-// still use emulator defaults. The authoritative memory is the -memory arg.
+// CheckNextResources validates explicit CPU and memory before launch.
+// ApplyNextFPS repairs an invalid saved refresh rate separately at boot.
+// The authoritative memory is the -memory argument.
 func (in *Instance) CheckNextResources(memoryMB int) error {
 	var cpu *int
 	if raw := in.Config.Value("hw.cpu.ncore"); raw != "" {
 		n, _ := strconv.Atoi(raw)
 		cpu = &n
 	}
-	if _, _, _, err := ValidateOptionsFor(engine.Next, &memoryMB, cpu, nil); err != nil {
-		return err
-	}
-	_, err := nextFPSFor(in.Config)
+	_, _, _, err := ValidateOptionsFor(engine.Next, &memoryMB, cpu, nil)
 	return err
 }
 
@@ -1648,6 +1645,36 @@ func ApplyDisplay(r *root.Root, i int) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// ApplyNextFPS is the Next counterpart of ApplyFPS for a boot. The emulator reads hw.lcd.vsync from config.ini as it
+// is, so a saved value FPSSetting reports as invalid (-1, text, outside 1-1000) is written as DefaultFPS before the
+// start and the emulator gets the 60 Hz the settings page shows. Only that key changes; an absent, 0 or valid
+// value (a historical 173 included) is left as it is. from is the text found, wrote whether it wrote. Only while
+// stopped. Under the instance's root.LockInstanceConfig, like Update.
+func ApplyNextFPS(r *root.Root, i int) (from string, wrote bool, err error) {
+	l, noDir, err := lockInstance(r, i)
+	if err != nil {
+		return "", false, err
+	}
+	if noDir {
+		return "", false, configUnreadable(i, notFound(i))
+	}
+	defer l.Unlock()
+	path := ConfigPath(r, i)
+	cfg, err := ReadIni(path)
+	if err != nil || cfg.Len() == 0 {
+		return "", false, configUnreadable(i, err)
+	}
+	from = cfg.Value("hw.lcd.vsync")
+	if _, err := nextFPSFor(cfg); err == nil {
+		return from, false, nil
+	}
+	cfg.Set("hw.lcd.vsync", strconv.Itoa(DefaultFPS))
+	if err := WriteIni(path, cfg); err != nil {
+		return from, false, err
+	}
+	return from, true, nil
 }
 
 // ApplyFPS takes a frame rate that is not one of FPSChoices (an instance from before ModAVD/ModAVD#286 set to 36, or

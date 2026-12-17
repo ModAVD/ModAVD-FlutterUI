@@ -520,7 +520,7 @@ void main() {
     'cpu_choices': [1, 2, 4, 6],
     'min_memory_mb': 1024,
     'max_memory_mb': 6144,
-    'memory_choices': [2048, 4096, 6144],
+    'memory_choices': [1024, 1536, 2048, 3072, 4096, 6144],
     'min_fps': 15,
     'max_fps': 500,
     'fps_choices': [
@@ -599,7 +599,11 @@ void main() {
       await typeResource(t, 'ram', '1023');
       final submit = find.byKey(const ValueKey('create-batch-submit'));
       expect(t.widget<FilledButton>(submit).onPressed, isNull);
-      await typeResource(t, 'ram', '2560');
+      final preset = find.text('1.5 GB');
+      expect(preset, findsOneWidget);
+      await t.ensureVisible(preset);
+      await t.tap(preset);
+      await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('performance-fps-input')), findsNothing);
       expect(
         t
@@ -617,7 +621,7 @@ void main() {
         'title': 'Custom VM',
         'engine': 'next',
         'cpu': 1,
-        'memory_mb': 2560,
+        'memory_mb': 1536,
         'fps': 500,
       });
       await operation;

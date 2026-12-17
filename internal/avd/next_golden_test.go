@@ -169,7 +169,7 @@ func TestNextResourceLimits(t *testing.T) {
 		mb       int
 		ok       bool
 	}{
-		{"", "", 6144, true}, {"1", "0", 1024, true}, {"3", "200", 1973, true}, {"7", "60", 4096, false}, {"0.6", "60", 4096, false}, {"3", "1001", 4096, false}, {"3", "-1", 4096, false}, {"3", "60", 512, false},
+		{"", "", 6144, true}, {"1", "0", 1024, true}, {"3", "200", 1973, true}, {"7", "60", 4096, false}, {"0.6", "60", 4096, false}, {"3", "1001", 4096, true}, {"3", "-1", 4096, true}, {"3", "60", 512, false},
 	} {
 		in.Config.Set("hw.cpu.ncore", tc.cpu)
 		in.Config.Set("hw.lcd.vsync", tc.fps)
@@ -206,8 +206,8 @@ func TestNextFPSSettingReportsExplicitInvalidValue(t *testing.T) {
 			if got, invalid := next.FPSSetting(); got != tc.wanted || invalid != tc.invalid {
 				t.Fatalf("setting (%d, %t), want (%d, %t)", got, invalid, tc.wanted, tc.invalid)
 			}
-			if err := next.CheckNextResources(4096); (err != nil) != tc.invalid {
-				t.Fatalf("validation = %v; expected invalid %t", err, tc.invalid)
+			if err := next.CheckNextResources(4096); err != nil || next.FPS() != tc.wanted {
+				t.Fatalf("launch: err %v, fps %d, want %d", err, next.FPS(), tc.wanted)
 			}
 			classic := &Instance{Engine: engine.Classic, Config: cfg}
 			if got, invalid := classic.FPSSetting(); got != fpsFor(cfg) || invalid {
@@ -378,5 +378,39 @@ func TestRegisterCopySameEngineOnly(t *testing.T) {
 	}
 	if in, err := Get(r, 4); err != nil || in.Engine != engine.Next {
 		t.Fatalf("registered copy: %+v %v", in, err)
+	}
+}
+
+// TestApplyNextFPS: the boot writes 60 for a saved rate FPSSetting calls invalid and leaves every other value alone.
+func TestApplyNextFPS(t *testing.T) {
+	r := nextRoot(t)
+	if _, err := Create(r, 3, CreateOptions{Engine: engine.Next, MemoryMB: 6144, CPU: 6,
+		DataPartitionGB: AutoDataPartitionGB, FPS: DefaultFPS}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		raw, want string
+		wrote     bool
+	}{
+		{"1001", "60", true}, {"-1", "60", true}, {"bad", "60", true},
+		{"173", "173", false}, {"0", "0", false}, {"1000", "1000", false}, {"30", "30", false},
+	} {
+		in, err := Get(r, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Config.Set("hw.lcd.vsync", tt.raw)
+		writeFile(t, ConfigPath(r, 3), in.Config.Encode())
+		from, wrote, err := ApplyNextFPS(r, 3)
+		if err != nil || wrote != tt.wrote || from != tt.raw {
+			t.Fatalf("%q: from %q wrote %t err %v", tt.raw, from, wrote, err)
+		}
+		after, err := Get(r, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := after.Config.Value("hw.lcd.vsync"); got != tt.want {
+			t.Fatalf("%q: config.ini has %q, want %q", tt.raw, got, tt.want)
+		}
 	}
 }
