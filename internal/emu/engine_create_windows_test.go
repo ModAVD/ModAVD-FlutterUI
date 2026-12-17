@@ -4,6 +4,7 @@ package emu
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,6 +135,60 @@ func TestNextCustomResources(t *testing.T) {
 		t.Fatalf("above engine limit: %v", err)
 	}
 	check("3585")
+}
+
+func TestNextInvalidFPSCanBeRepairedWithDisplayedDefault(t *testing.T) {
+	m, _ := opsTestManager(t)
+	spec, _ := engine.For(engine.Next)
+	nextImage(t, m, spec)
+	ctx := t.Context()
+	created, err := m.Create(ctx, CreateRequest{Engine: engine.Next, filesOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := created.Index
+	in, err := avd.Get(m.Root, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Config.Set("hw.lcd.vsync", "bad")
+	if err := avd.WriteIni(filepath.Join(in.Dir, "config.ini"), in.Config); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.Info(ctx, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(info.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Config.FPS != avd.DefaultFPS || !strings.Contains(string(body), "\"fps_invalid\":true") {
+		t.Fatalf("expected numeric fallback plus a repair hint: %s", body)
+	}
+
+	fps := avd.DefaultFPS
+	updated, err := m.Update(ctx, index, UpdateRequest{FPS: &fps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err = json.Marshal(updated.Instance.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Applied["fps"] != fps || strings.Contains(string(body), "\"fps_invalid\"") {
+		t.Fatalf("expected the explicit repair with no remaining hint: %s", body)
+	}
+	in, err = avd.Get(m.Root, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := in.Config.Value("hw.lcd.vsync"); got != "60" {
+		t.Fatalf("expected 60 stored, got %q", got)
+	}
+	if err := in.CheckNextResources(avd.MemoryFor(m.Root, index)); err != nil {
+		t.Fatalf("the stored repair should pass launch validation: %v", err)
+	}
 }
 
 // TestCreateNextResume: a failed next setup leaves create_failed, and

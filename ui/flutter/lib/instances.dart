@@ -670,14 +670,19 @@ extension InstancePage on ShellState {
       ram: int.tryParse(val(c['memory_mb'])) ?? limits.memory.preferred,
       fps: int.tryParse(val(c['fps'])) ?? limits.fps.preferred,
     );
+    final fpsInvalid =
+        val(item['engine']) == 'next' && c['fps_invalid'] == true;
     final recommended = performancePreset(limits, false);
     final light = performancePreset(limits, true);
-    var selectedMode = original == recommended
+    var selectedMode = fpsInvalid
+        ? PerformanceMode.custom
+        : original == recommended
         ? PerformanceMode.recommended
         : original == light
         ? PerformanceMode.light
         : PerformanceMode.custom;
     var tuned = original;
+    var repairFps = false;
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
       [
@@ -779,17 +784,20 @@ extension InstancePage on ShellState {
         mode: selectedMode,
         selected: tuned,
         limits: limits,
+        fpsInvalid: fpsInvalid,
         onMode: (value) => update(() {
           selectedMode = value;
           if (value == PerformanceMode.recommended) tuned = recommended;
           if (value == PerformanceMode.light) tuned = light;
+          if (fpsInvalid && value != PerformanceMode.custom) repairFps = true;
         }),
+        onFpsSelected: () => repairFps = fpsInvalid,
         onTune: (value) => update(() => tuned = value),
       ),
       performanceChanges: () => {
         if (tuned.cpu != original.cpu) 'cpu': tuned.cpu,
         if (tuned.ram != original.ram) 'memory_mb': tuned.ram,
-        if (tuned.fps != original.fps) 'fps': tuned.fps,
+        if (repairFps || tuned.fps != original.fps) 'fps': tuned.fps,
       },
       wide: true,
       changes: true,
@@ -840,7 +848,13 @@ extension InstancePage on ShellState {
       validate: (v) =>
           v['data_partition_gb'] != null && v['data_disk_auto'] == true
           ? strings.incompatibleDiskOptions
-          : performanceError(strings, limits, tuned, original: original),
+          : performanceError(
+              strings,
+              limits,
+              tuned,
+              original: original,
+              repairFps: repairFps,
+            ),
     );
     if (values != null &&
         mounted &&

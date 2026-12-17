@@ -36,11 +36,17 @@ String? performanceError(
   EngineResources limits,
   PerformancePlan plan, {
   PerformancePlan? original,
+  bool repairFps = false,
 }) {
   for (final (label, field, value, saved) in [
     ('CPU', limits.cpu, plan.cpu, original?.cpu),
     (strings.memory, limits.memory, plan.ram, original?.ram),
-    (strings.refreshTarget, limits.fps, plan.fps, original?.fps),
+    (
+      strings.refreshTarget,
+      limits.fps,
+      plan.fps,
+      repairFps ? null : original?.fps,
+    ),
   ]) {
     // An existing value from a different host should not block unrelated edits.
     if (value != saved && !field.accepts(value)) {
@@ -63,12 +69,16 @@ class PerformancePicker extends StatelessWidget {
     required this.limits,
     required this.onMode,
     required this.onTune,
+    this.fpsInvalid = false,
+    this.onFpsSelected,
   });
   final PerformanceMode mode;
   final PerformancePlan selected;
   final EngineResources limits;
   final ValueChanged<PerformanceMode> onMode;
   final ValueChanged<PerformancePlan> onTune;
+  final bool fpsInvalid;
+  final VoidCallback? onFpsSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -166,8 +176,10 @@ class PerformancePicker extends StatelessWidget {
       ],
     );
 
-    void setFps(int fps) =>
-        onTune((cpu: selected.cpu, ram: selected.ram, fps: fps));
+    void setFps(int fps) {
+      onFpsSelected?.call();
+      onTune((cpu: selected.cpu, ram: selected.ram, fps: fps));
+    }
 
     return surface(
       Column(
@@ -188,6 +200,13 @@ class PerformancePicker extends StatelessWidget {
             ],
           ),
           gap8,
+          if (fpsInvalid) ...[
+            InfoBar(
+              title: Text(strings.invalidSavedFps),
+              severity: InfoBarSeverity.warning,
+            ),
+            gap8,
+          ],
           RadioGroup<PerformanceMode>(
             groupValue: mode,
             onChanged: (v) {

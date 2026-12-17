@@ -2290,6 +2290,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mappingConflict => '按键方案已在其他地方更新。草稿已保留，请先另存一份再重新加载。';
 
   @override
+  String get invalidSavedFps => '已保存的目标帧率无效。请选择一个有效帧率后保存。';
+
+  @override
   String get settingsConflict => '这些设置已在其他地方变更。你的编辑仍在，请先核对最新配置再保存。';
 
   @override

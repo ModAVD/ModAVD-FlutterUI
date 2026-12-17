@@ -373,16 +373,39 @@ func parseRAMSize(raw string) (int, bool) {
 func (in *Instance) MemoryMB() (int, bool) { return parseRAMSize(in.Config.Value("hw.ramSize")) } // 4096 / 4096M / 4096MB / 4G
 func (in *Instance) CPU() (int, bool)      { return intOrNone(in.Config.Value("hw.cpu.ncore")) }  // hw.cpu.ncore
 
-// FPS is the exact requested rate on Next. Classic uses hw.lcd.vsync taken to its step (SnapFPS; the next boot writes that, ApplyFPS), DefaultFPS when absent / bad /
-// below 1 (and when 0: AUTO-MAS writes `or DEFAULT_FPS`); the emulator boots at 60 Hz without the key.
+// FPS is the displayed requested rate, with the default for invalid inputs.
 func (in *Instance) FPS() int {
-	if in.Engine == engine.Next {
-		if n, ok := intOrNone(in.Config.Value("hw.lcd.vsync")); ok && n >= MinFPS {
-			return n
-		}
-		return DefaultFPS
+	fps, _ := in.FPSSetting()
+	return fps
+}
+
+// FPSSetting distinguishes an invalid saved Next value from its displayed
+// fallback. Classic retains its rounded presets and existing fallback.
+func (in *Instance) FPSSetting() (fps int, invalid bool) {
+	if in.Engine != engine.Next {
+		return fpsFor(in.Config), false
 	}
-	return fpsFor(in.Config)
+	fps, err := nextFPSFor(in.Config)
+	if err != nil {
+		return DefaultFPS, true
+	}
+	return fps, false
+}
+
+func nextFPSFor(cfg *Ini) (int, error) {
+	raw := strings.TrimSpace(cfg.Value("hw.lcd.vsync"))
+	if raw == "" {
+		return DefaultFPS, nil
+	}
+	fps, err := strconv.Atoi(raw)
+	if err == nil && fps == 0 {
+		return DefaultFPS, nil
+	}
+	if err != nil {
+		fps = 0 // A malformed value is not the legacy numeric zero.
+	}
+	fps, _, err = ValidateFPSFor(engine.Next, &fps)
+	return fps, err
 }
 
 func fpsFor(cfg *Ini) int {
@@ -748,12 +771,8 @@ func (in *Instance) CheckNextResources(memoryMB int) error {
 	if _, _, _, err := ValidateOptionsFor(engine.Next, &memoryMB, cpu, nil); err != nil {
 		return err
 	}
-	if raw := in.Config.Value("hw.lcd.vsync"); raw != "" && raw != "0" {
-		n, _ := strconv.Atoi(raw)
-		_, _, err := ValidateFPSFor(engine.Next, &n)
-		return err
-	}
-	return nil
+	_, err := nextFPSFor(in.Config)
+	return err
 }
 
 // ValidateResolution defaults new instances to 1080p; DPI is part of the preset.

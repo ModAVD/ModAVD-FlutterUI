@@ -4384,6 +4384,12 @@ abstract class AppLocalizations {
   /// **'The mappings changed elsewhere. Your draft is still here. Save a copy before reloading.'**
   String get mappingConflict;
 
+  /// No description provided for @invalidSavedFps.
+  ///
+  /// In en, this message translates to:
+  /// **'The saved target frame rate is invalid. Select a valid rate and save to repair it.'**
+  String get invalidSavedFps;
+
   /// No description provided for @settingsConflict.
   ///
   /// In en, this message translates to:

@@ -386,6 +386,24 @@ void main() {
   );
 
   test(
+    'an external repair to the same displayed FPS conflicts with an FPS edit',
+    () {
+      final invalid = <String, dynamic>{
+        'config': {'fps': 60, 'fps_invalid': true},
+      };
+      final fixed = <String, dynamic>{
+        'config': {'fps': 60},
+      };
+      final oldBackend = <String, dynamic>{
+        'config': {'fps': 60, 'fps_invalid': false},
+      };
+      expect(settingsConflict(invalid, fixed, ['fps']), isTrue);
+      expect(settingsConflict(invalid, fixed, ['cpu']), isFalse);
+      expect(settingsConflict(oldBackend, fixed, ['fps']), isFalse);
+    },
+  );
+
+  test(
     'settings compare only touched Go fields, including asymmetric PATCH names',
     () {
       final a = <String, dynamic>{
@@ -647,6 +665,54 @@ void main() {
       await t.pumpAndSettle();
       expect(manager.api.writes.single.$1, 'PATCH');
       expect(manager.api.writes.single.$2, {'cpu': 1, 'fps': 237});
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'choosing the displayed default repairs an invalid saved Next frame rate',
+    (t) async {
+      final manager = _Session();
+      manager.api.current = {
+        ...manager.api.current,
+        'engine': 'next',
+        'engine_caps': {...limits, 'known': true},
+        'config': {'cpu': 6, 'memory_mb': 6144, 'fps': 60, 'fps_invalid': true},
+      };
+      manager.instances = [manager.api.current];
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      expect(find.text(shell.strings.invalidSavedFps), findsOneWidget);
+
+      final save = find.text(shell.strings.save);
+      await t.ensureVisible(save);
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes, isEmpty);
+
+      final choose60 = find.widgetWithText(Button, '60 Hz');
+      await t.ensureVisible(choose60);
+      await t.tap(choose60);
+      await t.pumpAndSettle();
+      await t.ensureVisible(save);
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$1, 'PATCH');
+      expect(manager.api.writes.single.$2, {'fps': 60});
+
+      // The mocked backend doesn't persist PATCH. Reopening an unresolved form
+      // must still be clean until another explicit rate selection.
       shell.go(0);
       await t.pumpAndSettle();
       await operation;

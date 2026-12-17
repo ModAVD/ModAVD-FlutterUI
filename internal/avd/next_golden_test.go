@@ -179,6 +179,44 @@ func TestNextResourceLimits(t *testing.T) {
 	}
 }
 
+func TestNextFPSSettingReportsExplicitInvalidValue(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		wanted    int
+		invalid   bool
+	}{
+		{"missing", "", DefaultFPS, false},
+		{"whitespace", " \t", DefaultFPS, false},
+		{"zero", "0", DefaultFPS, false},
+		{"numeric zero", "+00", DefaultFPS, false},
+		{"odd", "237", 237, false},
+		{"max", "1000", 1000, false},
+		{"negative", "-1", DefaultFPS, true},
+		{"malformed", "bogus", DefaultFPS, true},
+		{"decimal", "59.9", DefaultFPS, true},
+		{"over", "1001", DefaultFPS, true},
+		{"overflow", "99999999999999999999999999", DefaultFPS, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := NewIni()
+			if tc.name != "missing" {
+				cfg.Set("hw.lcd.vsync", tc.raw)
+			}
+			next := &Instance{Engine: engine.Next, Config: cfg}
+			if got, invalid := next.FPSSetting(); got != tc.wanted || invalid != tc.invalid {
+				t.Fatalf("setting (%d, %t), want (%d, %t)", got, invalid, tc.wanted, tc.invalid)
+			}
+			if err := next.CheckNextResources(4096); (err != nil) != tc.invalid {
+				t.Fatalf("validation = %v; expected invalid %t", err, tc.invalid)
+			}
+			classic := &Instance{Engine: engine.Classic, Config: cfg}
+			if got, invalid := classic.FPSSetting(); got != fpsFor(cfg) || invalid {
+				t.Fatalf("Classic changed (%d, %t)", got, invalid)
+			}
+		})
+	}
+}
+
 // TestNextRootDefaultsToClassic: the new engine being available changes no
 // default: a create without an engine is the classic one, with no engine key.
 func TestNextRootDefaultsToClassic(t *testing.T) {
