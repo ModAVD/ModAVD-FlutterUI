@@ -302,8 +302,13 @@ const (
 	NextMaxMemoryMB = 6144
 	NextMinCPU      = 1
 	NextMaxCPU      = 6
-	NextMaxFPS      = 1000
+	// NextMaxSavedFPS allows configurations from the earlier range-based editor to boot unchanged.
+	NextMaxSavedFPS = 1000
 )
+
+// NextFPSChoices are the selectable target refresh rates for new writes. The
+// target is not a guarantee of the app's rendered frame rate.
+var NextFPSChoices = []int{15, 30, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 300, 360, 480, 500}
 
 // next is the new engine (ENGINE-DESIGN §2.4). Its entry points are open on
 // hosts that can run it (Windows); disk tools except prefetch, bridge and

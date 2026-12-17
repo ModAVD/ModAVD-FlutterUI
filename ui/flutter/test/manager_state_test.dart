@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modavd_fluent/backend.dart';
 import 'package:modavd_fluent/main.dart';
 import 'package:modavd_fluent/live_viewer.dart';
 import 'package:modavd_fluent/domain/instance_target.dart';
 import 'package:modavd_fluent/presentation/editor_session.dart';
+import 'package:modavd_fluent/presentation/manager_combo_box.dart';
 import 'package:modavd_fluent/presentation/navigation.dart';
 import 'package:modavd_fluent/model.dart';
 
@@ -519,8 +521,27 @@ void main() {
     'min_memory_mb': 1024,
     'max_memory_mb': 6144,
     'memory_choices': [2048, 4096, 6144],
-    'min_fps': 1,
-    'max_fps': 1000,
+    'min_fps': 15,
+    'max_fps': 500,
+    'fps_choices': [
+      15,
+      30,
+      60,
+      75,
+      90,
+      100,
+      120,
+      144,
+      165,
+      180,
+      200,
+      240,
+      280,
+      300,
+      360,
+      480,
+      500,
+    ],
   };
 
   Future<void> typeResource(WidgetTester t, String id, String value) async {
@@ -533,8 +554,21 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  final refreshPicker = find.byKey(const ValueKey('performance-fps-preset'));
+
+  Future<void> selectHighestFps(WidgetTester t) async {
+    await t.ensureVisible(refreshPicker);
+    await t.tap(refreshPicker);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.end);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(t.widget<ManagerComboBox<int>>(refreshPicker).value, 500);
+  }
+
   testWidgets(
-    'custom single creation blocks out-of-range input and sends the exact requested values',
+    'custom single creation validates resources and sends a target frame rate preset',
     (t) async {
       final manager = _Session()
         ..instances = []
@@ -566,9 +600,15 @@ void main() {
       final submit = find.byKey(const ValueKey('create-batch-submit'));
       expect(t.widget<FilledButton>(submit).onPressed, isNull);
       await typeResource(t, 'ram', '2560');
-      await typeResource(t, 'fps', '1001');
-      expect(t.widget<FilledButton>(submit).onPressed, isNull);
-      await typeResource(t, 'fps', '200');
+      expect(find.byKey(const ValueKey('performance-fps-input')), findsNothing);
+      expect(
+        t
+            .widget<ManagerComboBox<int>>(refreshPicker)
+            .items!
+            .map((e) => e.value),
+        limits['fps_choices'],
+      );
+      await selectHighestFps(t);
       await t.ensureVisible(submit);
       await t.tap(submit);
       await t.pumpAndSettle();
@@ -578,7 +618,7 @@ void main() {
         'engine': 'next',
         'cpu': 1,
         'memory_mb': 2560,
-        'fps': 200,
+        'fps': 500,
       });
       await operation;
       await t.pumpWidget(const SizedBox.shrink());
@@ -606,7 +646,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('performance-custom')));
       await t.pumpAndSettle();
-      await typeResource(t, 'fps', '200');
+      await selectHighestFps(t);
       final classic = find.text(shell.strings.classicAndroid14);
       await t.ensureVisible(classic);
       await t.tap(classic);
@@ -639,7 +679,7 @@ void main() {
         ...manager.api.current,
         'engine': 'next',
         'engine_caps': {...limits, 'known': true},
-        'config': {'cpu': 3, 'memory_mb': 1536, 'fps': 200},
+        'config': {'cpu': 3, 'memory_mb': 1536, 'fps': 237},
       };
       manager.instances = [manager.api.current];
       addTearDown(manager.api.close);
@@ -659,12 +699,15 @@ void main() {
       await t.pumpAndSettle();
       expect(manager.api.writes, isEmpty);
       await typeResource(t, 'cpu', '1');
-      await typeResource(t, 'fps', '237');
+      final combo = t.widget<ManagerComboBox<int>>(refreshPicker);
+      expect(combo.value, isNull);
+      expect((combo.placeholder as Text).data, '237 Hz');
+      expect(combo.items!.map((e) => e.value), isNot(contains(237)));
       await t.ensureVisible(save);
       await t.tap(save);
       await t.pumpAndSettle();
       expect(manager.api.writes.single.$1, 'PATCH');
-      expect(manager.api.writes.single.$2, {'cpu': 1, 'fps': 237});
+      expect(manager.api.writes.single.$2, {'cpu': 1});
       shell.go(0);
       await t.pumpAndSettle();
       await operation;
@@ -701,8 +744,10 @@ void main() {
       await t.pumpAndSettle();
       expect(manager.api.writes, isEmpty);
 
-      final choose60 = find.widgetWithText(Button, '60 Hz');
-      await t.ensureVisible(choose60);
+      await t.ensureVisible(refreshPicker);
+      await t.tap(refreshPicker);
+      await t.pumpAndSettle();
+      final choose60 = find.text('60 Hz').hitTestable();
       await t.tap(choose60);
       await t.pumpAndSettle();
       await t.ensureVisible(save);

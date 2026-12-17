@@ -4,6 +4,7 @@ import 'domain/engine_resources.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'l10n/locale_policy.dart';
 import 'motion_presence.dart';
+import 'presentation/manager_combo_box.dart';
 import 'presentation/manager_controls.dart';
 import 'quiet_slider.dart';
 import 'presentation/manager_typography.dart';
@@ -41,17 +42,21 @@ String? performanceError(
   for (final (label, field, value, saved) in [
     ('CPU', limits.cpu, plan.cpu, original?.cpu),
     (strings.memory, limits.memory, plan.ram, original?.ram),
-    (
-      strings.refreshTarget,
-      limits.fps,
-      plan.fps,
-      repairFps ? null : original?.fps,
-    ),
   ]) {
     // An existing value from a different host should not block unrelated edits.
     if (value != saved && !field.accepts(value)) {
       return strings.resourceRange(label, field.min, field.max);
     }
+  }
+  if ((repairFps || plan.fps != original?.fps) &&
+      !limits.fps.accepts(plan.fps)) {
+    return limits.next
+        ? strings.targetFpsPresetRequired
+        : strings.resourceRange(
+            strings.refreshTarget,
+            limits.fps.min,
+            limits.fps.max,
+          );
   }
   return null;
 }
@@ -83,19 +88,7 @@ class PerformancePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
-    final frames = limits.fps.ranged
-        ? const [
-            15,
-            30,
-            60,
-            90,
-            120,
-            144,
-            165,
-            200,
-            240,
-          ].where(limits.fps.accepts)
-        : limits.fps.choices;
+    final frames = limits.fps.choices;
     Widget preset(PerformanceMode value, String label) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: RadioButton<PerformanceMode>(
@@ -263,21 +256,31 @@ class PerformancePicker extends StatelessWidget {
                           ),
                         ],
                         gap12,
-                        if (limits.fps.ranged) ...[
-                          step(
-                            'fps',
-                            '${strings.refreshTarget} (Hz)',
-                            selected.fps,
-                            limits.fps,
-                            setFps,
-                            (v) => '$v Hz',
-                          ),
-                          gap8,
-                          suggestions(
-                            frames,
-                            selected.fps,
-                            (v) => '$v Hz',
-                            setFps,
+                        if (limits.next) ...[
+                          InfoLabel(
+                            label: strings.refreshTarget,
+                            child: ManagerComboBox<int>(
+                              key: const ValueKey('performance-fps-preset'),
+                              value:
+                                  !fpsInvalid && frames.contains(selected.fps)
+                                  ? selected.fps
+                                  : null,
+                              placeholder: Text(
+                                fpsInvalid
+                                    ? strings.targetFpsPresetRequired
+                                    : '${selected.fps} Hz',
+                              ),
+                              items: [
+                                for (final fps in frames)
+                                  ManagerComboBoxItem<int>(
+                                    value: fps,
+                                    child: Text('$fps Hz'),
+                                  ),
+                              ],
+                              onChanged: (fps) {
+                                if (fps != null) setFps(fps);
+                              },
+                            ),
                           ),
                           gap8,
                           Text(

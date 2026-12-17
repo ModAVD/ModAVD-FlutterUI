@@ -3,6 +3,7 @@ package emu
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"modavd/internal/adb"
@@ -160,7 +161,8 @@ func engineCaps(k engine.Kind) EngineCaps {
 		caps.MinCPU, caps.MaxCPU, caps.DefaultCPU = engine.NextMinCPU, engine.NextMaxCPU, avd.DefaultCPU
 		caps.CPUChoices = []int{1, 2, 4, 6}
 		caps.MinMemoryMB, caps.MaxMemoryMB = engine.NextMinMemoryMB, engine.NextMaxMemoryMB
-		caps.MinFPS, caps.MaxFPS, caps.DefaultFPS = avd.MinFPS, engine.NextMaxFPS, avd.DefaultFPS
+		caps.FPSChoices = slices.Clone(engine.NextFPSChoices)
+		caps.MinFPS, caps.MaxFPS, caps.DefaultFPS = slices.Min(caps.FPSChoices), slices.Max(caps.FPSChoices), avd.DefaultFPS
 	}
 	return caps
 }

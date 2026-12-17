@@ -4390,6 +4390,12 @@ abstract class AppLocalizations {
   /// **'The saved target frame rate is invalid. Select a valid rate and save to repair it.'**
   String get invalidSavedFps;
 
+  /// No description provided for @targetFpsPresetRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a target refresh rate preset.'**
+  String get targetFpsPresetRequired;
+
   /// No description provided for @settingsConflict.
   ///
   /// In en, this message translates to:

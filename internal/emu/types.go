@@ -208,7 +208,7 @@ type EngineCaps struct {
 	// manager's window program: it stays false until that program supports key
 	// mapping (E20), then open it by what the window program reports.
 	Keymap bool `json:"keymap"`
-	// Resource ranges are inclusive; choices are optional suggestions.
+	// CPU and memory ranges are inclusive; Next FPSChoices are discrete presets.
 	MinCPU          int   `json:"min_cpu,omitempty"`
 	MaxCPU          int   `json:"max_cpu,omitempty"`
 	DefaultCPU      int   `json:"default_cpu,omitempty"`
@@ -216,6 +216,7 @@ type EngineCaps struct {
 	MinFPS          int   `json:"min_fps,omitempty"`
 	MaxFPS          int   `json:"max_fps,omitempty"`
 	DefaultFPS      int   `json:"default_fps,omitempty"`
+	FPSChoices      []int `json:"fps_choices,omitempty"`
 	MinMemoryMB     int   `json:"min_memory_mb,omitempty"`
 	MaxMemoryMB     int   `json:"max_memory_mb,omitempty"`
 	MemoryChoices   []int `json:"memory_choices,omitempty"`

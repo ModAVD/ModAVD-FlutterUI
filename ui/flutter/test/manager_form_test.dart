@@ -88,6 +88,24 @@ void main() {
       expect(legacy.memory.accepts(4097), isFalse);
       expect(legacy.fps.accepts(200), isFalse);
       expect(EngineResources.read({}, 'next').customizable, isFalse);
+      expect(EngineResources.read({}, 'next').fps.choices, [15, 30, 60]);
+      final authoritative = EngineResources.read(
+        {
+          'engines': [
+            {
+              'kind': 'next',
+              'fps_choices': [500, 60, 120, 60],
+            },
+          ],
+        },
+        'next',
+        instance: {
+          'engine_caps': {'min_fps': 1, 'max_fps': 1000},
+        },
+      );
+      expect(authoritative.fps.ranged, isFalse);
+      expect(authoritative.fps.choices, [60, 120, 500]);
+      expect(authoritative.fps.accepts(90), isFalse);
       expect(
         EngineResources.read(
           {},
@@ -122,6 +140,31 @@ void main() {
           ],
         },
       }, 'next');
+      expect(next.fps.ranged, isFalse);
+      expect(next.fps.choices, [
+        15,
+        30,
+        60,
+        75,
+        90,
+        100,
+        120,
+        144,
+        165,
+        180,
+        200,
+        240,
+      ]);
+      expect(next.fps.accepts(237), isFalse);
+      expect(
+        performanceError(
+          strings,
+          next,
+          (cpu: 1, ram: 1024, fps: 237),
+          original: (cpu: 2, ram: 1024, fps: 237),
+        ),
+        isNull,
+      );
       expect(next.memory.choices, [2048, 4096]);
       expect(next.memory.valueAt(next.memory.indexOf(1537)), 1537);
       expect(performancePreset(next, false), (cpu: 3, ram: 1536, fps: 90));

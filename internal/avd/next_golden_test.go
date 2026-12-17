@@ -152,13 +152,13 @@ func TestNextResourceLimits(t *testing.T) {
 			t.Fatalf("%+v: %v", tc, err)
 		}
 	}
-	for _, fps := range []int{1, 14, 15, 30, 36, 60, 61, 200, 240, 1000} {
+	for _, fps := range []int{15, 30, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 300, 360, 480, 500} {
 		got, adjusted, err := ValidateFPSFor(engine.Next, &fps)
 		if err != nil || adjusted || got != fps {
 			t.Fatalf("Next %d: %d/%t/%v", fps, got, adjusted, err)
 		}
 	}
-	for _, fps := range []int{-1, 0, 1001} {
+	for _, fps := range []int{-1, 0, 1, 14, 36, 61, 237, 499, 501, 1000, 1001} {
 		if _, _, err := ValidateFPSFor(engine.Next, &fps); errs.CodeOf(err) != errs.InvalidArgument {
 			t.Fatalf("Next %d: %v", fps, err)
 		}

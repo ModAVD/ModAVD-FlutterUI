@@ -1,5 +1,25 @@
 import 'values.dart';
 
+const nextRefreshPresets = [
+  15,
+  30,
+  60,
+  75,
+  90,
+  100,
+  120,
+  144,
+  165,
+  180,
+  200,
+  240,
+  280,
+  300,
+  360,
+  480,
+  500,
+];
+
 /// A range is opt-in. Older managers accept only the explicit choices, even
 /// when the same field has intermediate values on newer engines.
 final class ResourceLimit {
@@ -25,8 +45,9 @@ final class ResourceLimit {
     Json cap,
     String field,
     List<int> legacy,
-    int fallback,
-  ) {
+    int fallback, {
+    bool discrete = false,
+  }) {
     final lower = cap['min_$field'];
     final upper = cap['max_$field'];
     final preferred = cap['default_$field'];
@@ -41,15 +62,27 @@ final class ResourceLimit {
           ..sort();
     if (lower is int && upper is int && lower > 0 && upper >= lower) {
       choices.removeWhere((v) => v < lower || v > upper);
-      return ResourceLimit._(
-        lower,
-        upper,
-        List.unmodifiable(choices),
-        true,
-        preferred is int && preferred >= lower && preferred <= upper
-            ? preferred
-            : fallback.clamp(lower, upper),
-      );
+      if (discrete) {
+        // An old server can advertise only a range. Keep the common presets
+        // it can accept, without exposing arbitrary input.
+        if (choices.isEmpty) {
+          choices.add(
+            preferred is int && preferred >= lower && preferred <= upper
+                ? preferred
+                : fallback.clamp(lower, upper),
+          );
+        }
+      } else {
+        return ResourceLimit._(
+          lower,
+          upper,
+          List.unmodifiable(choices),
+          true,
+          preferred is int && preferred >= lower && preferred <= upper
+              ? preferred
+              : fallback.clamp(lower, upper),
+        );
+      }
     }
     if (field == 'memory_mb') {
       choices.removeWhere((v) => v < 1024 || v > 65536);
@@ -70,8 +103,9 @@ final class ResourceLimit {
 }
 
 final class EngineResources {
-  EngineResources._(this.cpu, this.memory, this.fps);
+  EngineResources._(this.cpu, this.memory, this.fps, {required this.next});
   final ResourceLimit cpu, memory, fps;
+  final bool next;
   bool get customizable => cpu.ranged || memory.ranged || fps.ranged;
 
   /// Classic is implicit on Windows. Other engines advertise their limits
@@ -86,7 +120,7 @@ final class EngineResources {
     ];
     ResourceLimit limit(String field, List<int> legacy, int fallback) {
       final key = field == 'memory_mb' ? 'memory' : field;
-      final cap = caps.firstWhere(
+      var cap = caps.firstWhere(
         (row) =>
             row['min_$field'] != null ||
             row['max_$field'] != null ||
@@ -110,6 +144,23 @@ final class EngineResources {
           fallback,
         );
       }
+      if (field == 'fps') {
+        cap = caps.firstWhere(
+          (row) =>
+              row['fps_choices'] is List &&
+              (row['fps_choices'] as List).whereType<int>().any((v) => v > 0),
+          orElse: () => cap,
+        );
+        // No capabilities at all: a legacy manager may know only 15/30/60.
+        final hasRange = cap['min_fps'] is int && cap['max_fps'] is int;
+        return ResourceLimit.read(
+          cap,
+          field,
+          hasRange ? nextRefreshPresets : legacy,
+          fallback,
+          discrete: true,
+        );
+      }
       return ResourceLimit.read(cap, field, legacy, fallback);
     }
 
@@ -123,6 +174,7 @@ final class EngineResources {
         6144,
       ),
       limit('fps', const [15, 30, 60], 60),
+      next: engine == 'next',
     );
   }
 }

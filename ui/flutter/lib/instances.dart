@@ -784,7 +784,7 @@ extension InstancePage on ShellState {
         mode: selectedMode,
         selected: tuned,
         limits: limits,
-        fpsInvalid: fpsInvalid,
+        fpsInvalid: fpsInvalid && !repairFps,
         onMode: (value) => update(() {
           selectedMode = value;
           if (value == PerformanceMode.recommended) tuned = recommended;

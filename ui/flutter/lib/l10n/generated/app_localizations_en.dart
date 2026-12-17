@@ -2489,6 +2489,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The saved target frame rate is invalid. Select a valid rate and save to repair it.';
 
   @override
+  String get targetFpsPresetRequired => 'Select a target refresh rate preset.';
+
+  @override
   String get settingsConflict =>
       'These settings changed elsewhere. Your edits are still here. Reopen settings to compare before saving.';
 

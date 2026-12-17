@@ -404,8 +404,10 @@ func nextFPSFor(cfg *Ini) (int, error) {
 	if err != nil {
 		fps = 0 // A malformed value is not the legacy numeric zero.
 	}
-	fps, _, err = ValidateFPSFor(engine.Next, &fps)
-	return fps, err
+	if fps < MinFPS || fps > engine.NextMaxSavedFPS {
+		return 0, errs.Newf(errs.InvalidArgument, "已保存的帧率必须是 %d–%d 之间的整数", MinFPS, engine.NextMaxSavedFPS)
+	}
+	return fps, nil
 }
 
 func fpsFor(cfg *Ini) int {
@@ -745,7 +747,7 @@ func ValidateFPS(fps *int) (value int, adjusted bool, err error) {
 	return snapped, snapped != value, nil
 }
 
-// ValidateFPSFor preserves the Classic adjustment contract. Next never snaps.
+// ValidateFPSFor validates new writes. Classic retains rounding; Next requires a preset.
 func ValidateFPSFor(k engine.Kind, fps *int) (int, bool, error) {
 	if k != engine.Next {
 		return ValidateFPS(fps)
@@ -753,8 +755,8 @@ func ValidateFPSFor(k engine.Kind, fps *int) (int, bool, error) {
 	if fps == nil {
 		return DefaultFPS, false, nil
 	}
-	if *fps < MinFPS || *fps > engine.NextMaxFPS {
-		return 0, false, errs.Newf(errs.InvalidArgument, "帧率只能是 %d–%d 之间的整数", MinFPS, engine.NextMaxFPS)
+	if !slices.Contains(engine.NextFPSChoices, *fps) {
+		return 0, false, errs.Newf(errs.InvalidArgument, "新引擎目标帧率只能选 %s Hz", joinInts(engine.NextFPSChoices, "%d", 1))
 	}
 	return *fps, false, nil
 }
