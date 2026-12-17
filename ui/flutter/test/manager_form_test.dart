@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:modavd_fluent/domain/engine_memory.dart';
+import 'package:modavd_fluent/domain/engine_resources.dart';
 import 'package:modavd_fluent/l10n/generated/app_localizations_en.dart';
 import 'package:modavd_fluent/performance.dart';
 import 'package:modavd_fluent/presentation/manager_form.dart';
@@ -65,7 +65,7 @@ void main() {
   test(
     'performance presets obey the active engine, including nonstandard available RAM',
     () {
-      final ram = EngineMemory.read({
+      final ram = EngineResources.read({
         'root': {
           'engines': [
             {
@@ -78,6 +78,65 @@ void main() {
       }, 'next');
       expect(performancePreset(ram, true), (cpu: 2, ram: 4096, fps: 30));
       expect(performancePreset(ram, false), (cpu: 6, ram: 8192, fps: 60));
+    },
+  );
+  test(
+    'custom resource ranges are opt-in, engine-specific and independent of presets',
+    () {
+      final legacy = EngineResources.read({}, 'classic');
+      expect(legacy.cpu.accepts(1), isFalse);
+      expect(legacy.memory.accepts(4097), isFalse);
+      expect(legacy.fps.accepts(200), isFalse);
+      expect(EngineResources.read({}, 'next').customizable, isFalse);
+      expect(
+        EngineResources.read(
+          {},
+          'classic',
+          instance: {
+            'engine_caps': {
+              'min_fps': 1,
+              'max_fps': 240,
+              'min_cpu': 1,
+              'max_cpu': 6,
+            },
+          },
+        ).customizable,
+        isFalse,
+      );
+      final next = EngineResources.read({
+        'root': {
+          'engines': [
+            {
+              'kind': 'next',
+              'min_cpu': 1,
+              'max_cpu': 6,
+              'default_cpu': 3,
+              'min_memory_mb': 1024,
+              'max_memory_mb': 6144,
+              'default_memory_mb': 1536,
+              'memory_choices': [2048, 4096, 8192],
+              'min_fps': 1,
+              'max_fps': 240,
+              'default_fps': 90,
+            },
+          ],
+        },
+      }, 'next');
+      expect(next.memory.choices, [2048, 4096]);
+      expect(next.memory.valueAt(next.memory.indexOf(1537)), 1537);
+      expect(performancePreset(next, false), (cpu: 3, ram: 1536, fps: 90));
+      expect(
+        performanceError(strings, next, (cpu: 1, ram: 1024, fps: 200)),
+        isNull,
+      );
+      expect(
+        performanceError(strings, next, (cpu: 1, ram: 1024, fps: 241)),
+        isNotNull,
+      );
+      expect(
+        performanceError(strings, next, (cpu: 7, ram: 1024, fps: 240)),
+        isNotNull,
+      );
     },
   );
 }

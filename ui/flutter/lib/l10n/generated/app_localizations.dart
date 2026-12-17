@@ -3064,6 +3064,30 @@ abstract class AppLocalizations {
   /// **'Performance'**
   String get performance;
 
+  /// No description provided for @customizeResources.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize settings'**
+  String get customizeResources;
+
+  /// No description provided for @refreshTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Target refresh rate'**
+  String get refreshTarget;
+
+  /// No description provided for @refreshHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Actual frame rate depends on the app and hardware.'**
+  String get refreshHelp;
+
+  /// No description provided for @resourceRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number between {low} and {high} for {label}.'**
+  String resourceRange(String label, int low, int high);
+
   /// No description provided for @saveResources.
   ///
   /// In en, this message translates to:

@@ -1589,6 +1589,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get performance => '性能';
 
   @override
+  String get customizeResources => '自定义配置';
+
+  @override
+  String get refreshTarget => '目标刷新率';
+
+  @override
+  String get refreshHelp => '实际帧率取决于应用和设备性能。';
+
+  @override
+  String resourceRange(String label, int low, int high) {
+    return '$label 请输入 $low 到 $high 之间的整数。';
+  }
+
+  @override
   String get saveResources => '省资源';
 
   @override

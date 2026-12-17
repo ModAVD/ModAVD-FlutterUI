@@ -660,18 +660,18 @@ extension InstancePage on ShellState {
     final target = InstanceTarget.capture(session, item);
     final lease = m.actions;
     final c = obj(item['config']), region = obj(item['regional']);
-    final memories = EngineMemory.read(
+    final limits = EngineResources.read(
       m.info,
       val(item['engine'], 'classic'),
       instance: item,
     );
     final original = (
-      cpu: int.tryParse(val(c['cpu'])) ?? 6,
-      ram: int.tryParse(val(c['memory_mb'])) ?? 6144,
-      fps: int.tryParse(val(c['fps'])) ?? 60,
+      cpu: int.tryParse(val(c['cpu'])) ?? limits.cpu.preferred,
+      ram: int.tryParse(val(c['memory_mb'])) ?? limits.memory.preferred,
+      fps: int.tryParse(val(c['fps'])) ?? limits.fps.preferred,
     );
-    final recommended = performancePreset(memories, false);
-    final light = performancePreset(memories, true);
+    final recommended = performancePreset(limits, false);
+    final light = performancePreset(limits, true);
     var selectedMode = original == recommended
         ? PerformanceMode.recommended
         : original == light
@@ -778,7 +778,7 @@ extension InstancePage on ShellState {
       performance: (update) => PerformancePicker(
         mode: selectedMode,
         selected: tuned,
-        memory: memories.choices,
+        limits: limits,
         onMode: (value) => update(() {
           selectedMode = value;
           if (value == PerformanceMode.recommended) tuned = recommended;
@@ -840,7 +840,7 @@ extension InstancePage on ShellState {
       validate: (v) =>
           v['data_partition_gb'] != null && v['data_disk_auto'] == true
           ? strings.incompatibleDiskOptions
-          : null,
+          : performanceError(strings, limits, tuned, original: original),
     );
     if (values != null &&
         mounted &&

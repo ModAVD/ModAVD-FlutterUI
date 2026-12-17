@@ -43,5 +43,8 @@
   "设置环境变量 %v=1 后再试": "Set the %v=1 environment variable and try again",
   "请手动删除这个链接和它指向的数据": "Delete this link and the data it points to by hand",
   "读不了实例目录 %s：%v": "Cannot read instance folder %s: %v",
-  "这台电脑上跑不了%s（新引擎第一版只支持 Windows）": "%s cannot run on this computer (the first version of the new engine supports Windows only)"
+  "这台电脑上跑不了%s（新引擎第一版只支持 Windows）": "%s cannot run on this computer (the first version of the new engine supports Windows only)",
+  "CPU 核数只能是 %d–%d 之间的整数": "CPU cores must be an integer from %d to %d",
+  "内存只能是 %d–%d MB 之间的整数": "Memory must be an integer from %d to %d MB",
+  "帧率只能是 %d–%d 之间的整数": "Refresh rate must be an integer from %d to %d Hz"
 }

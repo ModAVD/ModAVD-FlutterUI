@@ -860,6 +860,23 @@
     }
   },
   "performance": "Performance",
+  "customizeResources": "Customize settings",
+  "refreshTarget": "Target refresh rate",
+  "refreshHelp": "Actual frame rate depends on the app and hardware.",
+  "resourceRange": "Enter a whole number between {low} and {high} for {label}.",
+  "@resourceRange": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "low": {
+        "type": "int"
+      },
+      "high": {
+        "type": "int"
+      }
+    }
+  },
   "saveResources": "Low resource use",
   "custom": "Custom",
   "coresUnit": "cores",
