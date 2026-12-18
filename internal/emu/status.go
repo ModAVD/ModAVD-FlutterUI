@@ -18,6 +18,7 @@ import (
 	"modavd/internal/host"
 	"modavd/internal/jsonord"
 	"modavd/internal/root"
+	"modavd/internal/windowfps"
 )
 
 // qemuScan, when a test sets it, replaces the process scan behind List, Info, StopTargets and qemuOf (not findQemu), so
@@ -349,6 +350,7 @@ func (m *Manager) instanceInfoSnapshot(ctx context.Context, in *avd.Instance, p 
 		cfg.DataDiskMode = avd.DataDiskAuto
 	}
 	cfg.Sound = avd.SoundModeMeta(meta)
+	cfg.ShowWindowFPS = in.Engine == engine.Next && windowfps.Enabled(meta)
 	cfg.SmartMemoryOptimization = smartMemoryEnabled(meta)
 	cfg.AppKeepalive = keepBackgroundApps(meta)
 	if in.NextPlay() {

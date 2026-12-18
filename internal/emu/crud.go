@@ -23,6 +23,7 @@ import (
 	"modavd/internal/jsonord"
 	"modavd/internal/logx"
 	"modavd/internal/root"
+	"modavd/internal/windowfps"
 )
 
 // Create makes a new instance (validated options, free index and ports), sets it up with one headless boot
@@ -322,12 +323,15 @@ func (m *Manager) Update(ctx context.Context, i int, req UpdateRequest) (*Update
 	diskChange := req.DataPartitionGB != nil || req.DataDiskAuto
 	serviceChange := req.AppKeepalive != nil || req.Diagnostics != nil
 	var growSpec engine.Spec
-	if serviceChange || diskChange || req.SmartMemoryOptimization != nil || req.DeviceProfile != nil {
+	if serviceChange || diskChange || req.SmartMemoryOptimization != nil || req.DeviceProfile != nil || req.ShowWindowFPS != nil {
 		spec, err := strictEngineAt(m, i, "没有修改")
 		if err != nil {
 			return nil, err
 		}
 		entryEngine = spec.Kind
+		if req.ShowWindowFPS != nil && spec.Kind != engine.Next {
+			return nil, errs.New(errs.Unsupported, "Android 帧率显示仅适用于新引擎")
+		}
 		if req.DeviceProfile != nil && (spec.Kind != engine.Next || spec.Kind != in.Engine) {
 			return nil, errs.New(errs.Unsupported, "机型预设仅适用于新引擎")
 		}
@@ -429,6 +433,22 @@ func (m *Manager) Update(ctx context.Context, i int, req UpdateRequest) (*Update
 			return nil, err
 		}
 		applied["app_keepalive"] = *req.AppKeepalive
+	}
+	if req.ShowWindowFPS != nil {
+		if err := m.Root.EditInstanceMeta(i, func(meta *jsonord.Obj) error {
+			spec, err := strictEngineMeta(i, meta)
+			if err != nil {
+				return err
+			}
+			if spec.Kind != engine.Next {
+				return errs.New(errs.NotReady, "实例引擎已变更，请重试")
+			}
+			meta.Set(windowfps.MetaKey, jsonord.NewBool(*req.ShowWindowFPS))
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		applied["show_window_fps"] = *req.ShowWindowFPS
 	}
 	nextBoot := len(applied) > 0
 	if req.SmartMemoryOptimization != nil {
