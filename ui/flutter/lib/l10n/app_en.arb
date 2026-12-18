@@ -862,7 +862,6 @@
   "performance": "Performance",
   "customizeResources": "Customize settings",
   "refreshTarget": "Target refresh rate",
-  "refreshHelp": "Actual frame rate depends on the app and hardware.",
   "resourceRange": "Enter a whole number between {low} and {high} for {label}.",
   "@resourceRange": {
     "placeholders": {
@@ -1258,12 +1257,23 @@
   "invalidSavedFps": "The saved target frame rate is invalid. Select a valid rate and save to repair it.",
   "targetFpsPresetRequired": "Select a target refresh rate preset.",
   "settingsConflict": "These settings changed elsewhere. Your edits are still here. Reopen settings to compare before saving.",
+  "deviceModel": "Device model",
+  "defaultDeviceModel": "System default",
+  "unavailableSelection": "{value} (unavailable)",
+  "deviceOptionsReadError": "Could not load device models. Reopen settings to retry.",
+  "@unavailableSelection": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "stageLaunch": "Launching the emulator",
   "stageTune": "Applying Android settings",
   "stageIme": "Setting up the keyboard",
   "stageGraphics": "Adjusting graphics compatibility",
   "stageSetup": "Finishing Android setup",
   "stageShutdown": "Setup complete. Shutting down the emulator",
-  "showWindowFps": "Show game FPS",
-  "showWindowFpsHint": "Shows the frame rate of the foreground Android game, not the refresh rate. Hidden when no frame data is available."
+  "showWindowFps": "Show Android FPS",
+  "showWindowFpsHint": "Counts frames submitted to the Android primary display, not the refresh rate. Hidden until the first sample; shows 0FPS after a full second with no new frame submissions."
 }

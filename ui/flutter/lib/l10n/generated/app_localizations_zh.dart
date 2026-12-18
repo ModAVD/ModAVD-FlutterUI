@@ -1595,9 +1595,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get refreshTarget => '目标刷新率';
 
   @override
-  String get refreshHelp => '实际帧率取决于应用和设备性能。';
-
-  @override
   String resourceRange(String label, int low, int high) {
     return '$label 请输入 $low 到 $high 之间的整数。';
   }
@@ -2305,6 +2302,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsConflict => '这些设置已在其他地方变更。你的编辑仍在，请先核对最新配置再保存。';
 
   @override
+  String get deviceModel => '机型';
+
+  @override
+  String get defaultDeviceModel => '系统默认机型';
+
+  @override
+  String unavailableSelection(String value) {
+    return '$value（不可用）';
+  }
+
+  @override
+  String get deviceOptionsReadError => '暂时无法读取机型列表，请重新打开配置再试。';
+
+  @override
   String get stageLaunch => '正在启动模拟器';
 
   @override
@@ -2323,8 +2334,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stageShutdown => '初始化完成，正在关闭模拟器';
 
   @override
-  String get showWindowFps => '显示游戏帧率';
+  String get showWindowFps => '显示 Android 帧率';
 
   @override
-  String get showWindowFpsHint => '显示安卓前台游戏提交的新画面帧率，不是刷新率。没有可用数据时不显示。';
+  String get showWindowFpsHint => '统计 Android 主屏提交的帧，不是屏幕刷新率。首次统计前不显示；有过统计后，满一秒未提交新帧则显示 0FPS。';
 }

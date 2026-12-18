@@ -3076,12 +3076,6 @@ abstract class AppLocalizations {
   /// **'Target refresh rate'**
   String get refreshTarget;
 
-  /// No description provided for @refreshHelp.
-  ///
-  /// In en, this message translates to:
-  /// **'Actual frame rate depends on the app and hardware.'**
-  String get refreshHelp;
-
   /// No description provided for @resourceRange.
   ///
   /// In en, this message translates to:
@@ -4414,6 +4408,30 @@ abstract class AppLocalizations {
   /// **'These settings changed elsewhere. Your edits are still here. Reopen settings to compare before saving.'**
   String get settingsConflict;
 
+  /// No description provided for @deviceModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Device model'**
+  String get deviceModel;
+
+  /// No description provided for @defaultDeviceModel.
+  ///
+  /// In en, this message translates to:
+  /// **'System default'**
+  String get defaultDeviceModel;
+
+  /// No description provided for @unavailableSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} (unavailable)'**
+  String unavailableSelection(String value);
+
+  /// No description provided for @deviceOptionsReadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load device models. Reopen settings to retry.'**
+  String get deviceOptionsReadError;
+
   /// No description provided for @stageLaunch.
   ///
   /// In en, this message translates to:
@@ -4453,13 +4471,13 @@ abstract class AppLocalizations {
   /// No description provided for @showWindowFps.
   ///
   /// In en, this message translates to:
-  /// **'Show game FPS'**
+  /// **'Show Android FPS'**
   String get showWindowFps;
 
   /// No description provided for @showWindowFpsHint.
   ///
   /// In en, this message translates to:
-  /// **'Shows the frame rate of the foreground Android game, not the refresh rate. Hidden when no frame data is available.'**
+  /// **'Counts frames submitted to the Android primary display, not the refresh rate. Hidden until the first sample; shows 0FPS after a full second with no new frame submissions.'**
   String get showWindowFpsHint;
 }
 

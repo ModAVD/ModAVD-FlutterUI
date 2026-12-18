@@ -496,7 +496,6 @@
   "performance": "性能",
   "customizeResources": "自定义配置",
   "refreshTarget": "目标刷新率",
-  "refreshHelp": "实际帧率取决于应用和设备性能。",
   "resourceRange": "{label} 请输入 {low} 到 {high} 之间的整数。",
   "saveResources": "省资源",
   "custom": "自定义",
@@ -719,12 +718,16 @@
   "invalidSavedFps": "已保存的目标帧率无效。请选择一个有效帧率后保存。",
   "targetFpsPresetRequired": "请选择一个目标帧率档位。",
   "settingsConflict": "这些设置已在其他地方变更。你的编辑仍在，请先核对最新配置再保存。",
+  "deviceModel": "机型",
+  "defaultDeviceModel": "系统默认机型",
+  "unavailableSelection": "{value}（不可用）",
+  "deviceOptionsReadError": "暂时无法读取机型列表，请重新打开配置再试。",
   "stageLaunch": "正在启动模拟器",
   "stageTune": "正在应用 Android 设置",
   "stageIme": "正在配置输入法",
   "stageGraphics": "正在调整图形兼容性",
   "stageSetup": "正在完成 Android 初始化",
   "stageShutdown": "初始化完成，正在关闭模拟器",
-  "showWindowFps": "显示游戏帧率",
-  "showWindowFpsHint": "显示安卓前台游戏提交的新画面帧率，不是刷新率。没有可用数据时不显示。"
+  "showWindowFps": "显示 Android 帧率",
+  "showWindowFpsHint": "统计 Android 主屏提交的帧，不是屏幕刷新率。首次统计前不显示；有过统计后，满一秒未提交新帧则显示 0FPS。"
 }

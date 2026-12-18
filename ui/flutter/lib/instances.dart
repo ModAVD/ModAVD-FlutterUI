@@ -691,6 +691,7 @@ extension InstancePage on ShellState {
         ? c['show_window_fps'] as bool
         : null;
     var windowFps = initialWindowFps;
+    final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
       [
@@ -797,7 +798,9 @@ extension InstancePage on ShellState {
           selectedMode = value;
           if (value == PerformanceMode.recommended) tuned = recommended;
           if (value == PerformanceMode.light) tuned = light;
-          if (fpsInvalid && value != PerformanceMode.custom) repairFps = true;
+          if (fpsInvalid && value != PerformanceMode.custom) {
+            repairFps = true;
+          }
         }),
         onFpsSelected: () => repairFps = fpsInvalid,
         onTune: (value) => update(() => tuned = value),
@@ -805,8 +808,22 @@ extension InstancePage on ShellState {
         onWindowFps: (value) => update(() => windowFps = value),
         smartMemory: smartMemory,
         onSmartMemory: (value) => update(() => smartMemory = value),
+        additionalRow: device == null
+            ? null
+            : (row, divider) => DeviceOptionsPanel(
+                key: ObjectKey(target),
+                read: () => runZoned(
+                  () => backend.get('$route/device-options'),
+                  zoneValues: {Backend.pageReadCancellation: _paneAbort.future},
+                ),
+                draft: device,
+                update: update,
+                row: row,
+                divider: divider,
+              ),
       ),
       performanceChanges: () => {
+        ...?device?.changes,
         if (tuned.cpu != original.cpu) 'cpu': tuned.cpu,
         if (tuned.ram != original.ram) 'memory_mb': tuned.ram,
         if (repairFps || tuned.fps != original.fps) 'fps': tuned.fps,
