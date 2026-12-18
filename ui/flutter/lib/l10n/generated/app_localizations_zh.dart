@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -2324,8 +2323,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stageShutdown => '初始化完成，正在关闭模拟器';
 
   @override
-  String get showWindowFps => '显示实时帧率';
+  String get showWindowFps => '显示游戏帧率';
 
   @override
-  String get showWindowFpsHint => '下次打开模拟器窗口时生效。显示窗口实际绘制帧率，不是目标刷新率。';
+  String get showWindowFpsHint => '显示安卓前台游戏提交的新画面帧率，不是刷新率。没有可用数据时不显示。';
 }

@@ -4453,13 +4453,13 @@ abstract class AppLocalizations {
   /// No description provided for @showWindowFps.
   ///
   /// In en, this message translates to:
-  /// **'Show live FPS'**
+  /// **'Show game FPS'**
   String get showWindowFps;
 
   /// No description provided for @showWindowFpsHint.
   ///
   /// In en, this message translates to:
-  /// **'Shows the window paint rate, not the target refresh rate. Takes effect the next time the emulator window opens.'**
+  /// **'Shows the frame rate of the foreground Android game, not the refresh rate. Hidden when no frame data is available.'**
   String get showWindowFpsHint;
 }
 
