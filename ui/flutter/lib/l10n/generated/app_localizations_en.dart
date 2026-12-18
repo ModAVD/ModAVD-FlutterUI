@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -2519,4 +2520,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stageShutdown => 'Setup complete. Shutting down the emulator';
+
+  @override
+  String get showWindowFps => 'Show live FPS';
+
+  @override
+  String get showWindowFpsHint =>
+      'Shows the window paint rate, not the target refresh rate. Takes effect the next time the emulator window opens.';
 }

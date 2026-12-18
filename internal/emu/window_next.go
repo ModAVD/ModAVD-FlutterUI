@@ -32,6 +32,7 @@ import (
 	"modavd/internal/host"
 	"modavd/internal/keymap"
 	"modavd/internal/root"
+	"modavd/internal/windowfps"
 	"modavd/internal/windowrec"
 )
 
@@ -263,6 +264,7 @@ func (m *Manager) windowProgramEnv(i int) ([]string, error) {
 		return nil, err
 	}
 	env = windowProgramRuntimeEnv(m.Root, env)
+	env = windowfps.Environment(env, windowfps.Enabled(m.Root.InstanceMeta(i)))
 	if !root.CurrentPlatform().Windows() {
 		return env, nil
 	}

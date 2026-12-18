@@ -4449,6 +4449,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Setup complete. Shutting down the emulator'**
   String get stageShutdown;
+
+  /// No description provided for @showWindowFps.
+  ///
+  /// In en, this message translates to:
+  /// **'Show live FPS'**
+  String get showWindowFps;
+
+  /// No description provided for @showWindowFpsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the window paint rate, not the target refresh rate. Takes effect the next time the emulator window opens.'**
+  String get showWindowFpsHint;
 }
 
 class _AppLocalizationsDelegate

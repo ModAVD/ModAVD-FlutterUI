@@ -75,6 +75,8 @@ class PerformancePicker extends StatelessWidget {
     required this.onTune,
     this.fpsInvalid = false,
     this.onFpsSelected,
+    this.windowFps,
+    this.onWindowFps,
     this.smartMemory,
     this.onSmartMemory,
   });
@@ -85,6 +87,8 @@ class PerformancePicker extends StatelessWidget {
   final ValueChanged<PerformancePlan> onTune;
   final bool fpsInvalid;
   final VoidCallback? onFpsSelected;
+  final bool? windowFps;
+  final ValueChanged<bool>? onWindowFps;
   final bool? smartMemory;
   final ValueChanged<bool>? onSmartMemory;
 
@@ -394,6 +398,24 @@ class PerformancePicker extends StatelessWidget {
                       )
                     : null,
               ),
+              if (windowFps case final checked?) ...[
+                const SizedBox(height: 10),
+                panel(
+                  row(
+                    strings.showWindowFps,
+                    Semantics(
+                      label: strings.showWindowFps,
+                      child: ToggleSwitch(
+                        key: const ValueKey('show-window-fps'),
+                        checked: checked,
+                        onChanged: onWindowFps,
+                      ),
+                    ),
+                    hint: strings.showWindowFpsHint,
+                    toggle: true,
+                  ),
+                ),
+              ],
               if (smartMemory case final checked?) ...[
                 const SizedBox(height: 10),
                 panel(
