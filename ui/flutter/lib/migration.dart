@@ -48,12 +48,14 @@ extension Migration on ShellState {
           'installation': player['installation'],
       };
       final local = player['kind'] == 'modavd';
-      browsing = origin;
       final source = await backend.request(
         'POST',
         '/game-sources/browse',
         body: {...origin, 'target': target},
       );
+      // The backend cleans up its own failed browse. Only end a local
+      // browse after a successful response, including an empty app list.
+      if (local) browsing = origin;
       if (source is! List || source.isEmpty) {
         notice(strings.noImportableApps);
         return;
