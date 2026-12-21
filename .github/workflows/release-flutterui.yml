@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
@@ -84,13 +84,18 @@ jobs:
         run: ./build-flutterui.ps1
       - name: Package Windows zip
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          $ver = '${{ inputs.tag }}' -replace '^v', ''
+          if ($env:RELEASE_TAG -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._+-]*\z') {
+            throw 'Release tag must be a portable filename component.'
+          }
+          $ver = $env:RELEASE_TAG -creplace '^v', ''
           $out = "dist/ModAVD-FlutterUI-$ver-win-x64.zip"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path ./out/flutterui/* -DestinationPath $out -Force
           Get-Item $out | Select-Object Name, Length
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-win-x64
           path: dist/*.zip
@@ -155,14 +160,19 @@ jobs:
           go test -tags modavd_flutter ./cmd/modavd-gui
           ./build.sh flutter
       - name: Package Linux tar.gz
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          ver="${{ inputs.tag }}"
-          ver="${ver#v}"
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo 'Release tag must be a portable filename component.' >&2
+            exit 1
+          fi
+          ver="${RELEASE_TAG#v}"
           mkdir -p dist
           tar -czf "dist/ModAVD-FlutterUI-${ver}-linux-x64.tar.gz" \
             -C out/flutter-linux-x64 .
           ls -lh dist/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-x64
           path: dist/*.tar.gz
@@ -170,6 +180,8 @@ jobs:
           retention-days: 7
 
   publish:
+    permissions:
+      contents: write
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -189,6 +201,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           TITLE: ${{ inputs.title }}
           SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           SHORT_SHA="${SHA:0:7}"
           cat > /tmp/release-notes.md <<EOF
@@ -200,7 +213,7 @@ jobs:
           - \`SHA256SUMS.txt\` 校验表
           EOF
           gh release create "$TAG" \
-            --repo "${{ github.repository }}" \
+            --repo "$REPOSITORY" \
             --target "$SHA" \
             --prerelease \
             --title "$TITLE" \
