@@ -212,9 +212,37 @@ jobs:
           - Linux x64 Flutter 管理器与命令行（不含 Android SDK 和 Next 独立窗口）（\`linux-x64.tar.gz\`）
           - \`SHA256SUMS.txt\` 校验表
           EOF
+          ref="refs/tags/$TAG"
+          git check-ref-format "$ref"
+          resolve_release_tag() {
+            local refs
+            if ! refs=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags \
+              "https://github.com/$REPOSITORY.git" "$ref" "$ref^{}"); then
+              echo 'Could not verify the remote release tag. No release was published.' >&2
+              return 1
+            fi
+            # An annotated tag advertises an additional, peeled object ID.
+            awk -v ref="$ref" '
+              $2 == ref { direct = $1 }
+              $2 == ref "^{}" { peeled = $1 }
+              END { if (peeled != "") print peeled; else if (direct != "") print direct }
+            ' <<< "$refs"
+          }
+          tagged_commit=$(resolve_release_tag) || exit 1
+          if [[ -z "$tagged_commit" ]]; then
+            # Create, never update: if another run claimed this tag, fail.
+            gh api --method POST "repos/$REPOSITORY/git/refs" \
+              -f "ref=$ref" -f "sha=$SHA" >/dev/null || exit 1
+            tagged_commit=$(resolve_release_tag) || exit 1
+          fi
+          if [[ "$tagged_commit" != "$SHA" ]]; then
+            printf 'Release tag %s points to %s, but these artifacts were built from %s. Use a fresh tag or run on the tagged commit.\n' \
+              "$TAG" "${tagged_commit:-<missing>}" "$SHA" >&2
+            exit 1
+          fi
           gh release create "$TAG" \
             --repo "$REPOSITORY" \
-            --target "$SHA" \
+            --verify-tag \
             --prerelease \
             --title "$TITLE" \
             --notes-file /tmp/release-notes.md \
