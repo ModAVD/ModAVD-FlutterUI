@@ -2553,4 +2553,43 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get showWindowFpsHint =>
       'Shows the actual Android frame rate in the top-left corner of the emulator window. Takes effect the next time the window opens.';
+
+  @override
+  String get unityRefresh => 'Unity high-refresh compatibility';
+
+  @override
+  String get unityRefreshHint =>
+      'Apps verified on this computer may receive compatibility enhancement when launched through Manager. Apps launched from Android are not monitored. Disabling stops further enhancement; a restart may be needed to restore an app’s frame-rate setting.';
+
+  @override
+  String get unityRefreshPrepare => 'Prepare compatibility component';
+
+  @override
+  String get unityRefreshPrepareHint =>
+      'Download and verify the compatibility component?';
+
+  @override
+  String get unityRefreshChooseApp => 'Choose app…';
+
+  @override
+  String get unityRefreshTest => 'Test or enable compatibility';
+
+  @override
+  String get unityRefreshTestHint =>
+      'Start the app first. Compatibility testing or temporary enhancement may affect the running app; a higher rendered frame rate is not guaranteed.';
+
+  @override
+  String get unityRefreshReady => 'Component ready';
+
+  @override
+  String get unityRefreshSkipped => 'Skipped';
+
+  @override
+  String get unityRefreshTesting => 'Testing';
+
+  @override
+  String get unityRefreshObserved => 'Compatibility behavior observed';
+
+  @override
+  String get unityRefreshUnsupported => 'Not supported';
 }

@@ -4491,6 +4491,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shows the actual Android frame rate in the top-left corner of the emulator window. Takes effect the next time the window opens.'**
   String get showWindowFpsHint;
+
+  /// No description provided for @unityRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Unity high-refresh compatibility'**
+  String get unityRefresh;
+
+  /// No description provided for @unityRefreshHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps verified on this computer may receive compatibility enhancement when launched through Manager. Apps launched from Android are not monitored. Disabling stops further enhancement; a restart may be needed to restore an app’s frame-rate setting.'**
+  String get unityRefreshHint;
+
+  /// No description provided for @unityRefreshPrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare compatibility component'**
+  String get unityRefreshPrepare;
+
+  /// No description provided for @unityRefreshPrepareHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Download and verify the compatibility component?'**
+  String get unityRefreshPrepareHint;
+
+  /// No description provided for @unityRefreshChooseApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose app…'**
+  String get unityRefreshChooseApp;
+
+  /// No description provided for @unityRefreshTest.
+  ///
+  /// In en, this message translates to:
+  /// **'Test or enable compatibility'**
+  String get unityRefreshTest;
+
+  /// No description provided for @unityRefreshTestHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Start the app first. Compatibility testing or temporary enhancement may affect the running app; a higher rendered frame rate is not guaranteed.'**
+  String get unityRefreshTestHint;
+
+  /// No description provided for @unityRefreshReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Component ready'**
+  String get unityRefreshReady;
+
+  /// No description provided for @unityRefreshSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped'**
+  String get unityRefreshSkipped;
+
+  /// No description provided for @unityRefreshTesting.
+  ///
+  /// In en, this message translates to:
+  /// **'Testing'**
+  String get unityRefreshTesting;
+
+  /// No description provided for @unityRefreshObserved.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility behavior observed'**
+  String get unityRefreshObserved;
+
+  /// No description provided for @unityRefreshUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported'**
+  String get unityRefreshUnsupported;
 }
 
 class _AppLocalizationsDelegate

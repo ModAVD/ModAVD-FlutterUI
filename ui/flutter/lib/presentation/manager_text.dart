@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import '../backend.dart';
 import '../domain/instance_state.dart';
 import '../domain/proxy_state.dart';
+import '../domain/unity_refresh_state.dart';
 import '../domain/jobs.dart';
 import '../l10n/generated/app_localizations.dart';
 
@@ -132,6 +133,16 @@ extension ManagerText on AppLocalizations {
     row['title'],
     val(row['name'], fallbackInstanceName(val(row['index']))),
   );
+  String unityRefreshStatus(UnityRefreshStatus state) => switch (state) {
+    UnityRefreshStatus.ready => unityRefreshReady,
+    UnityRefreshStatus.skipped => unityRefreshSkipped,
+    UnityRefreshStatus.testing => unityRefreshTesting,
+    UnityRefreshStatus.observed => unityRefreshObserved,
+    UnityRefreshStatus.unsupported => unityRefreshUnsupported,
+    UnityRefreshStatus.error => applyFailed,
+    UnityRefreshStatus.unavailable || UnityRefreshStatus.unknown => unavailable,
+  };
+
   String proxyStatus(ProxyStatus state) => switch (state) {
     ProxyStatus.configured => proxyConfigured,
     ProxyStatus.disabled => proxyDisabled,
@@ -161,6 +172,8 @@ extension ManagerText on AppLocalizations {
     'install' => installApk,
     'create' => createInstance,
     'components' => downloadComponents,
+    'unity-refresh-prepare' => unityRefreshPrepare,
+    'unity-refresh-test' => unityRefreshTest,
     'ksu-import' => prepareKernelSu,
     'playstore-import' => importPlay,
     'collect-info' => exportDiagnostics,

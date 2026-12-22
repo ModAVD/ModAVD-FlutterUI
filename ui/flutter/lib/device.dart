@@ -490,6 +490,8 @@ extension Device on ShellState {
         ),
       ]),
     ],
+    if (x['engine'] == 'next' && allowed(x, 'unity_refresh'))
+      _unityRefresh(x, route, online),
     title(strings.installedApps),
     line(
       FluentIcons.all_apps,
@@ -498,6 +500,164 @@ extension Device on ShellState {
       action: button(strings.view, online ? () => packages(route) : null),
     ),
   ];
+  Widget _unityRefresh(Json x, String route, bool online) {
+    final path = '$route/unity-refresh';
+    final index = x['index'] as int;
+    final busyKey = 'unity-refresh:$index';
+    final pending =
+        busy.contains(busyKey) ||
+        m.jobs.any(
+          (job) =>
+              _jobActive(job) &&
+              (job['kind'] == 'unity-refresh-prepare' ||
+                  job['kind'] == 'unity-refresh-test' && job['index'] == index),
+        );
+    final writable = m.live && !m.expired && !pending;
+    return remote(path, () => m.api.get(path), (value) {
+      final state = UnityRefreshState.read(value, index);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          title(strings.unityRefresh),
+          line(
+            FluentIcons.all_apps,
+            strings.enable,
+            [
+              strings.unityRefreshStatus(
+                state.valid ? state.status : UnityRefreshStatus.unknown,
+              ),
+              if (state.valid && state.message.isNotEmpty) state.message,
+              strings.unityRefreshHint,
+            ].join('\n'),
+            action: ToggleSwitch(
+              checked: state.valid && state.enabled,
+              onChanged:
+                  m.live &&
+                      !m.expired &&
+                      !busy.contains(busyKey) &&
+                      (!pending || state.enabled) &&
+                      state.canConfigure
+                  ? (enabled) =>
+                        _unityCommand(x, path, busyKey, enabled: enabled)
+                  : null,
+            ),
+          ),
+          commands([
+            if (state.canPrepare)
+              button(
+                strings.unityRefreshPrepare,
+                writable
+                    ? () => _unityCommand(x, path, busyKey, prepare: true)
+                    : null,
+              ),
+            if (state.valid && state.available)
+              button(
+                strings.unityRefreshChooseApp,
+                writable && online
+                    ? () => _unityCommand(x, path, busyKey)
+                    : null,
+              ),
+            button(strings.refresh, () => refreshRemote(path)),
+          ]),
+        ],
+      );
+    });
+  }
+
+  Future<void> _unityCommand(
+    Json row,
+    String path,
+    String key, {
+    bool? enabled,
+    bool prepare = false,
+  }) async {
+    final target = InstanceTarget.capture(m.sessionKey, row);
+    final page = _paneAbort;
+    final testing = enabled == null && !prepare;
+    bool current() {
+      final fresh = m.instances
+          .where((item) => item['index'] == target.index)
+          .firstOrNull;
+      return mounted &&
+          m.live &&
+          !m.expired &&
+          identical(page, _paneAbort) &&
+          chosen == target.index &&
+          detailTab == DeviceTab.apps &&
+          target.matches(m.sessionKey, fresh, sameProcess: testing);
+    }
+
+    if (!current()) return;
+    if (prepare) {
+      if (!await confirm(
+        strings.unityRefreshPrepare,
+        strings.unityRefreshPrepareHint,
+      )) {
+        return;
+      }
+      if (!current()) return;
+      await mutate('$path/prepare', body: {'confirmed': true}, busyKey: key);
+    } else if (enabled != null) {
+      await mutate(path, body: {'enabled': enabled}, busyKey: key);
+    } else {
+      String? selected;
+      final ok = await run(() async {
+        final packages = rows(
+          (await m.api.get('/instances/${target.index}/packages'))['packages'],
+        );
+        if (!current()) return;
+        final choices = <String, String>{
+          for (final app in packages)
+            if (val(app['package']).isNotEmpty)
+              val(
+                app['package'],
+              ): '${val(app['name'], val(app['package']))} (${app['package']})',
+        };
+        if (choices.isEmpty) {
+          notice(strings.unavailable);
+          return;
+        }
+        final values = await form(
+          strings.unityRefreshChooseApp,
+          [Field('package', strings.appList, choices: choices, required: true)],
+          hint: strings.unityRefreshTestHint,
+          ok: strings.nextStep,
+        );
+        if (values == null || !current()) return;
+        final pkg = val(values['package']);
+        if (!choices.containsKey(pkg)) return;
+        final state = UnityRefreshState.read(
+          await m.api.get(path, {'package': pkg}),
+          target.index,
+        );
+        if (!current()) return;
+        final detail = [
+          choices[pkg],
+          strings.unityRefreshStatus(
+            state.valid ? state.status : UnityRefreshStatus.unknown,
+          ),
+          if (state.valid && state.message.isNotEmpty) state.message,
+        ].join('\n');
+        if (!state.canTest) {
+          await inspect(strings.unityRefresh, detail);
+          return;
+        }
+        if (await confirm(
+          strings.unityRefreshTest,
+          '$detail\n\n${strings.unityRefreshTestHint}',
+        )) {
+          selected = pkg;
+        }
+      }, key: key);
+      if (!ok || selected == null || !current()) return;
+      await mutate(
+        '$path/test',
+        body: {'package': selected, 'confirmed': true},
+        busyKey: key,
+      );
+    }
+  }
+
   Future<void> packages(String route) async {
     await run(() async {
       final packages = rows((await m.api.get('$route/packages'))['packages']);

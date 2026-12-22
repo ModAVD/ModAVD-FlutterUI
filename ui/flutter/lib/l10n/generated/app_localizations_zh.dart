@@ -2360,4 +2360,42 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get showWindowFpsHint => '在模拟器窗口左上角显示安卓画面的实际帧率，下次打开窗口时生效。';
+
+  @override
+  String get unityRefresh => 'Unity 高帧率兼容';
+
+  @override
+  String get unityRefreshHint =>
+      '本机已通过兼容自测的应用，从管理器启动时可开启增强；不会监控安卓启动器。关闭后停止后续增强，应用可能需要重启才能恢复原帧率设置。';
+
+  @override
+  String get unityRefreshPrepare => '准备兼容组件';
+
+  @override
+  String get unityRefreshPrepareHint => '下载并校验兼容组件？';
+
+  @override
+  String get unityRefreshChooseApp => '选择应用…';
+
+  @override
+  String get unityRefreshTest => '测试或开启兼容增强';
+
+  @override
+  String get unityRefreshTestHint =>
+      '请先启动应用。自测或临时开启兼容增强可能影响正在运行的应用，不保证实际渲染帧率提升。';
+
+  @override
+  String get unityRefreshReady => '组件已就绪';
+
+  @override
+  String get unityRefreshSkipped => '已跳过';
+
+  @override
+  String get unityRefreshTesting => '测试中';
+
+  @override
+  String get unityRefreshObserved => '检测到兼容行为';
+
+  @override
+  String get unityRefreshUnsupported => '不支持';
 }
