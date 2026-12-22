@@ -12,6 +12,14 @@ void main() {
   test('requires available component, enabled setting and high refresh', () {
     expect(UnityRefreshState.read(ready, 3).canTest, isTrue);
     expect(
+      UnityRefreshState.read({...ready, 'target': 300}, 3).canTest,
+      isTrue,
+    );
+    expect(
+      UnityRefreshState.read({...ready, 'target': 500}, 3).canTest,
+      isTrue,
+    );
+    expect(
       UnityRefreshState.read({...ready, 'target': 60}, 3).canTest,
       isFalse,
     );
@@ -25,7 +33,9 @@ void main() {
     );
     expect(UnityRefreshState.read(ready, 4).canTest, isFalse);
   });
-  test('only allows preparation if the engine advertises it', () {
+  test('allows component preparation or repair only with engine support', () {
+    expect(UnityRefreshState.read(ready, 3).canPrepare, isTrue);
+    expect(UnityRefreshState.read(ready, 4).canPrepare, isFalse);
     final missing = {...ready, 'available': false, 'state': 'unavailable'};
     expect(UnityRefreshState.read(missing, 3).canPrepare, isFalse);
     expect(

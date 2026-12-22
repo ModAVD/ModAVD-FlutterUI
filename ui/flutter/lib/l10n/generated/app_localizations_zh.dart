@@ -2375,6 +2375,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unityRefreshPrepareHint => '下载并校验兼容组件？';
 
   @override
+  String get unityRefreshRepair => '检查/修复组件';
+
+  @override
+  String get unityRefreshRepairHint => '重新检查兼容组件并尝试修复损坏的已管理依赖？可能需要重新下载官方文件。';
+
+  @override
   String get unityRefreshChooseApp => '选择应用…';
 
   @override
@@ -2382,7 +2388,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get unityRefreshTestHint =>
-      '请先启动应用。自测或临时开启兼容增强可能影响正在运行的应用，不保证实际渲染帧率提升。';
+      '请先启动应用。兼容增强会在应用进程内加载原生帧率适配模块，Root 或运行时调试可能被游戏检测并导致账号受限，请勿用主账号测试。发现已知保护时会停止，不保证实际渲染帧率提升。';
 
   @override
   String get unityRefreshReady => '组件已就绪';

@@ -545,9 +545,17 @@ extension Device on ShellState {
           commands([
             if (state.canPrepare)
               button(
-                strings.unityRefreshPrepare,
+                state.available
+                    ? strings.unityRefreshRepair
+                    : strings.unityRefreshPrepare,
                 writable
-                    ? () => _unityCommand(x, path, busyKey, prepare: true)
+                    ? () => _unityCommand(
+                        x,
+                        path,
+                        busyKey,
+                        prepare: true,
+                        repair: state.available,
+                      )
                     : null,
               ),
             if (state.valid && state.available)
@@ -570,6 +578,7 @@ extension Device on ShellState {
     String key, {
     bool? enabled,
     bool prepare = false,
+    bool repair = false,
   }) async {
     final target = InstanceTarget.capture(m.sessionKey, row);
     final page = _paneAbort;
@@ -590,8 +599,10 @@ extension Device on ShellState {
     if (!current()) return;
     if (prepare) {
       if (!await confirm(
-        strings.unityRefreshPrepare,
-        strings.unityRefreshPrepareHint,
+        repair ? strings.unityRefreshRepair : strings.unityRefreshPrepare,
+        repair
+            ? strings.unityRefreshRepairHint
+            : strings.unityRefreshPrepareHint,
       )) {
         return;
       }

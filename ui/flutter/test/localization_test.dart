@@ -48,6 +48,17 @@ void main() {
   final en = lookupAppLocalizations(const Locale('en'));
   final zh = lookupAppLocalizations(const Locale('zh', 'CN'));
 
+  test('Unity self-test warning explains detection and account risk', () {
+    expect(en.unityRefreshTestHint, contains('account restrictions'));
+    expect(en.unityRefreshTestHint, contains('main account'));
+    expect(en.unityRefreshTestHint, contains('not guaranteed'));
+    expect(zh.unityRefreshTestHint, contains('账号受限'));
+    expect(zh.unityRefreshTestHint, contains('主账号'));
+    expect(zh.unityRefreshTestHint, contains('已知保护'));
+    expect(en.unityRefreshRepairHint, contains('repair'));
+    expect(zh.unityRefreshRepairHint, contains('修复'));
+  });
+
   test('No locale silently drops a message or interpolation slot', () {
     Map<String, dynamic> read(String code) =>
         jsonDecode(File('lib/l10n/app_$code.arb').readAsStringSync())

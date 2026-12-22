@@ -29,7 +29,7 @@ final class UnityRefreshState {
   final String message;
 
   bool get canConfigure => valid && (available || installable);
-  bool get canPrepare => valid && !available && installable;
+  bool get canPrepare => valid && (available || installable);
   bool get canTest =>
       valid &&
       available &&

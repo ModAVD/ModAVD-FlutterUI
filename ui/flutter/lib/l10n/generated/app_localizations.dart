@@ -4516,6 +4516,18 @@ abstract class AppLocalizations {
   /// **'Download and verify the compatibility component?'**
   String get unityRefreshPrepareHint;
 
+  /// No description provided for @unityRefreshRepair.
+  ///
+  /// In en, this message translates to:
+  /// **'Check/repair component'**
+  String get unityRefreshRepair;
+
+  /// No description provided for @unityRefreshRepairHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the compatibility component and try to repair damaged managed dependencies? Official files may need to be downloaded again.'**
+  String get unityRefreshRepairHint;
+
   /// No description provided for @unityRefreshChooseApp.
   ///
   /// In en, this message translates to:
@@ -4531,7 +4543,7 @@ abstract class AppLocalizations {
   /// No description provided for @unityRefreshTestHint.
   ///
   /// In en, this message translates to:
-  /// **'Start the app first. Compatibility testing or temporary enhancement may affect the running app; a higher rendered frame rate is not guaranteed.'**
+  /// **'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. Known protections stop the test; a higher rendered frame rate is not guaranteed.'**
   String get unityRefreshTestHint;
 
   /// No description provided for @unityRefreshReady.

@@ -2569,6 +2569,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download and verify the compatibility component?';
 
   @override
+  String get unityRefreshRepair => 'Check/repair component';
+
+  @override
+  String get unityRefreshRepairHint =>
+      'Check the compatibility component and try to repair damaged managed dependencies? Official files may need to be downloaded again.';
+
+  @override
   String get unityRefreshChooseApp => 'Choose app…';
 
   @override
@@ -2576,7 +2583,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unityRefreshTestHint =>
-      'Start the app first. Compatibility testing or temporary enhancement may affect the running app; a higher rendered frame rate is not guaranteed.';
+      'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. Known protections stop the test; a higher rendered frame rate is not guaranteed.';
 
   @override
   String get unityRefreshReady => 'Component ready';
