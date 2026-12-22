@@ -2583,7 +2583,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unityRefreshTestHint =>
-      'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. Known protections stop the test; a higher rendered frame rate is not guaranteed.';
+      'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. A higher rendered frame rate is not guaranteed.';
 
   @override
   String get unityRefreshReady => 'Component ready';

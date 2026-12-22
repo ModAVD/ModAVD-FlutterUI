@@ -54,7 +54,8 @@ void main() {
     expect(en.unityRefreshTestHint, contains('not guaranteed'));
     expect(zh.unityRefreshTestHint, contains('账号受限'));
     expect(zh.unityRefreshTestHint, contains('主账号'));
-    expect(zh.unityRefreshTestHint, contains('已知保护'));
+    expect(zh.unityRefreshTestHint, isNot(contains('已知保护')));
+    expect(en.unityRefreshTestHint, isNot(contains('Known protection')));
     expect(en.unityRefreshRepairHint, contains('repair'));
     expect(zh.unityRefreshRepairHint, contains('修复'));
   });

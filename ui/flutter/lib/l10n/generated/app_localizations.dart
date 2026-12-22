@@ -4543,7 +4543,7 @@ abstract class AppLocalizations {
   /// No description provided for @unityRefreshTestHint.
   ///
   /// In en, this message translates to:
-  /// **'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. Known protections stop the test; a higher rendered frame rate is not guaranteed.'**
+  /// **'Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. A higher rendered frame rate is not guaranteed.'**
   String get unityRefreshTestHint;
 
   /// No description provided for @unityRefreshReady.

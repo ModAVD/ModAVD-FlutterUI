@@ -1345,7 +1345,7 @@
   "unityRefreshRepairHint": "Check the compatibility component and try to repair damaged managed dependencies? Official files may need to be downloaded again.",
   "unityRefreshChooseApp": "Choose app…",
   "unityRefreshTest": "Test or enable compatibility",
-  "unityRefreshTestHint": "Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. Known protections stop the test; a higher rendered frame rate is not guaranteed.",
+  "unityRefreshTestHint": "Start the app first. Compatibility enhancement loads a native frame-rate module into the app process. Root or runtime instrumentation may be detected by games and lead to account restrictions. Do not test with your main account. A higher rendered frame rate is not guaranteed.",
   "unityRefreshReady": "Component ready",
   "unityRefreshSkipped": "Skipped",
   "unityRefreshTesting": "Testing",
