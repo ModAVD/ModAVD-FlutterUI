@@ -777,6 +777,35 @@ extension InstancePage on ShellState {
         ? c['show_window_fps'] as bool
         : null;
     var windowFps = initialWindowFps;
+    final initialHostFrameGeneration =
+        item['engine'] == 'next' && c['host_frame_generation'] is bool
+        ? c['host_frame_generation'] as bool
+        : null;
+    var hostFrameGeneration = initialHostFrameGeneration;
+    final hostFrameGenerationAvailable =
+        c['host_frame_generation_available'] == true;
+    final initialHostFrameGenerationBackend =
+        item['engine'] == 'next' &&
+            const {
+              'off',
+              'fsr',
+              'xess',
+              'dlss',
+            }.contains(c['host_frame_generation_backend']) &&
+            c['host_frame_generation_backends'] is List
+        ? c['host_frame_generation_backend'] as String
+        : null;
+    var hostFrameGenerationBackend = initialHostFrameGenerationBackend;
+    final hostFrameGenerationBackends = {
+      for (final value
+          in (c['host_frame_generation_backends'] is List
+              ? c['host_frame_generation_backends'] as List
+              : const []))
+        if (hostFrameGenerationAvailable &&
+            const {'fsr', 'xess', 'dlss'}.contains(value))
+          value as String,
+    };
+    final hostDisplay = HostDisplayDraft.from(item);
     final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
@@ -892,6 +921,29 @@ extension InstancePage on ShellState {
         onTune: (value) => update(() => tuned = value),
         windowFps: windowFps,
         onWindowFps: (value) => update(() => windowFps = value),
+        hostFrameGeneration: hostFrameGeneration,
+        hostFrameGenerationAvailable: hostFrameGenerationAvailable,
+        onHostFrameGeneration: (value) =>
+            update(() => hostFrameGeneration = value),
+        hostFrameGenerationBackend: hostFrameGenerationBackend,
+        hostFrameGenerationBackends: hostFrameGenerationBackends,
+        onHostFrameGenerationBackend: (value) => update(() {
+          hostFrameGenerationBackend = value;
+          hostDisplay.selectBackend(value);
+        }),
+        hostSuperResolution: hostDisplay.shownResolution,
+        hostSuperResolutionTargets: hostDisplay.resolutionTargets,
+        onHostSuperResolution: (value) =>
+            update(() => hostDisplay.selectResolution(value)),
+        hostFrameGenerationMultiplier: hostDisplay.shownMultiplier(
+          hostFrameGenerationBackend,
+        ),
+        hostFrameGenerationMultipliers: hostDisplay.multiplierTargets(
+          hostFrameGenerationBackend,
+        ),
+        onHostFrameGenerationMultiplier: (value) => update(
+          () => hostDisplay.selectMultiplier(hostFrameGenerationBackend, value),
+        ),
         smartMemory: smartMemory,
         onSmartMemory: (value) => update(() => smartMemory = value),
         additionalRow: device == null
@@ -910,11 +962,19 @@ extension InstancePage on ShellState {
       ),
       performanceChanges: () => {
         ...?device?.changes,
+        ...hostDisplay.changes(hostFrameGenerationBackend),
         if (tuned.cpu != original.cpu) 'cpu': tuned.cpu,
         if (tuned.ram != original.ram) 'memory_mb': tuned.ram,
         if (repairFps || tuned.fps != original.fps) 'fps': tuned.fps,
         if (windowFps != null && windowFps != initialWindowFps)
           'show_window_fps': windowFps,
+        if (hostFrameGenerationBackend != null &&
+            hostFrameGenerationBackend != initialHostFrameGenerationBackend)
+          'host_frame_generation_backend': hostFrameGenerationBackend,
+        if (initialHostFrameGenerationBackend == null &&
+            hostFrameGeneration != null &&
+            hostFrameGeneration != initialHostFrameGeneration)
+          'host_frame_generation': hostFrameGeneration,
         if (smartMemory != null && smartMemory != initialSmartMemory)
           'smart_memory_optimization': smartMemory,
       },

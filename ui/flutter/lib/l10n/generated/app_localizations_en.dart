@@ -2544,6 +2544,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stageShutdown => 'Setup complete. Shutting down the emulator';
 
   @override
+  String get hostFrameGeneration => 'Frame generation';
+
+  @override
+  String get hostFrameGenerationOff => 'Off';
+
+  @override
+  String get hostFrameGenerationFsr => 'AMD FSR';
+
+  @override
+  String get hostFrameGenerationXess => 'Intel XeSS';
+
+  @override
+  String get hostFrameGenerationDlss => 'NVIDIA DLSS';
+
+  @override
+  String get hostSuperResolution => 'Super resolution';
+
+  @override
+  String get hostSuperResolutionOff => 'Off';
+
+  @override
+  String get hostFrameGenerationMultiplier => 'Frame generation multiplier';
+
+  @override
+  String hostFrameGenerationMultiplierValue(int multiplier) {
+    return '×$multiplier';
+  }
+
+  @override
   String get showWindowFps => 'Show Android FPS';
 
   @override

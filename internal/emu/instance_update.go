@@ -21,6 +21,9 @@ import (
 // Update changes title / memory / cpu / fps / data partition size / sound (next boot), the data partition's automatic
 // growth and diagnostics (at once).
 func (m *Manager) Update(ctx context.Context, i int, req UpdateRequest) (*UpdateResult, error) {
+	if req.HostFrameGeneration != nil || req.HostFrameGenerationBackend != nil || req.HostFrameGenerationMultiplier != nil || req.HostSuperResolution != nil {
+		return nil, errs.New(errs.Unsupported, "host display settings require the matching manager CLI")
+	}
 	if err := requireLifecycle(); err != nil {
 		return nil, err
 	}

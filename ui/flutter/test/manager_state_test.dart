@@ -907,6 +907,464 @@ void main() {
   });
 
   testWidgets(
+    'host frame generation uses the per-instance window component preference',
+    (t) async {
+      final manager = _Session();
+      manager.api.current = {
+        ...manager.api.current,
+        'engine': 'next',
+        'engine_caps': {...limits, 'known': true},
+        'config': {
+          'cpu': 3,
+          'memory_mb': 1536,
+          'fps': 240,
+          'host_frame_generation': false,
+          'host_frame_generation_available': true,
+        },
+      };
+      manager.instances = [manager.api.current];
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+
+      final toggle = find.byKey(const ValueKey('host-frame-generation'));
+      await t.ensureVisible(toggle);
+      expect(find.text(shell.strings.hostFrameGeneration), findsOneWidget);
+      expect(t.widget<ToggleSwitch>(toggle).checked, false);
+      await t.tap(toggle);
+      await t.pumpAndSettle();
+      expect(t.widget<ToggleSwitch>(toggle).checked, true);
+      final save = find.text(shell.strings.save);
+      await t.ensureVisible(save);
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$1, 'PATCH');
+      expect(manager.api.writes.single.$2, {'host_frame_generation': true});
+
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'host frame generation cannot be enabled without the capability',
+    (t) async {
+      final manager = _Session();
+      manager.api.current = {
+        ...manager.api.current,
+        'engine': 'next',
+        'engine_caps': {...limits, 'known': true},
+        'config': {
+          'cpu': 3,
+          'memory_mb': 1536,
+          'fps': 240,
+          'host_frame_generation': false,
+          'host_frame_generation_available': false,
+        },
+      };
+      manager.instances = [manager.api.current];
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+
+      final toggle = find.byKey(const ValueKey('host-frame-generation'));
+      await t.ensureVisible(toggle);
+      expect(find.text(shell.strings.hostFrameGeneration), findsOneWidget);
+      expect(t.widget<ToggleSwitch>(toggle).checked, false);
+      expect(t.widget<ToggleSwitch>(toggle).onChanged, isNull);
+      expect(manager.api.writes, isEmpty);
+
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final (initial, chosen, available, displayName) in [
+    ('off', 'fsr', ['fsr', 'xess'], 'AMD FSR'),
+    ('fsr', 'xess', ['fsr', 'xess'], 'Intel XeSS'),
+    ('xess', 'off', ['fsr'], 'Off'),
+  ]) {
+    testWidgets('host frame generation backend $initial to $chosen', (t) async {
+      final manager = _Session();
+      manager.api.current = {
+        ...manager.api.current,
+        'engine': 'next',
+        'engine_caps': {...limits, 'known': true},
+        'config': {
+          'cpu': 3,
+          'memory_mb': 1536,
+          'fps': 240,
+          'host_frame_generation': initial != 'off',
+          'host_frame_generation_available': available.isNotEmpty,
+          'host_frame_generation_backend': initial,
+          'host_frame_generation_backends': available,
+        },
+      };
+      manager.instances = [manager.api.current];
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      final picker = find.byKey(
+        const ValueKey('host-frame-generation-backend'),
+      );
+      await t.ensureVisible(picker);
+      expect(t.widget<ManagerComboBox<String>>(picker).value, initial);
+      expect(find.byKey(const ValueKey('host-frame-generation')), findsNothing);
+      if (initial == 'xess') {
+        final xe = t
+            .widget<ManagerComboBox<String>>(picker)
+            .items!
+            .singleWhere((item) => item.value == 'xess');
+        expect(xe.enabled, false);
+      }
+      await t.tap(picker);
+      await t.pumpAndSettle();
+      await t.tap(find.text(displayName).last);
+      await t.pumpAndSettle();
+      expect(t.widget<ManagerComboBox<String>>(picker).value, chosen);
+      final save = find.text(shell.strings.save);
+      await t.ensureVisible(save);
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$2, {
+        'host_frame_generation_backend': chosen,
+      });
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final (initial, available, targets, chosen) in [
+    ('off', true, ['1080p', '1440p'], '1440p'),
+    ('2160p', false, <String>[], 'off'),
+  ]) {
+    testWidgets(
+      'host super resolution $initial to $chosen patches only host target',
+      (t) async {
+        final manager = _Session();
+        manager.api.current = {
+          ...manager.api.current,
+          'engine': 'next',
+          'engine_caps': {...limits, 'known': true},
+          'config': {
+            'cpu': 3,
+            'memory_mb': 1536,
+            'fps': 240,
+            'resolution': 720,
+            'host_super_resolution': initial,
+            'host_super_resolution_available': available,
+            'host_super_resolution_targets': targets,
+            'host_frame_generation_backend': 'off',
+            'host_frame_generation_available': true,
+            'host_frame_generation_backends': ['fsr'],
+          },
+        };
+        manager.instances = [manager.api.current];
+        addTearDown(manager.api.close);
+        await t.pumpWidget(Launcher(manager: manager));
+        await t.pumpAndSettle();
+        final shell = t.state<ShellState>(find.byType(Shell));
+        shell.openInstance(2);
+        await t.pumpAndSettle();
+        shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+        final operation = shell.editInstance(manager.instances.single);
+        await t.pumpAndSettle();
+        final picker = find.byKey(const ValueKey('host-super-resolution'));
+        await t.ensureVisible(picker);
+        final control = t.widget<ManagerComboBox<String>>(picker);
+        expect(control.value, initial);
+        expect(find.text(shell.strings.hostSuperResolution), findsOneWidget);
+        if (available) {
+          expect(control.items!.map((i) => i.value), ['off', '1080p', '1440p']);
+        } else {
+          expect(control.items!.map((i) => i.value), ['off', '2160p']);
+          expect(control.items!.last.enabled, false);
+        }
+        await t.tap(picker);
+        await t.pumpAndSettle();
+        await t.tap(
+          chosen == 'off'
+              ? find.byKey(const ValueKey('host-super-resolution-off'))
+              : find.text(chosen).last,
+        );
+        await t.pumpAndSettle();
+        expect(t.widget<ManagerComboBox<String>>(picker).value, chosen);
+        final save = find.text(shell.strings.save);
+        await t.ensureVisible(save);
+        await t.tap(save);
+        await t.pumpAndSettle();
+        expect(manager.api.writes.single.$1, 'PATCH');
+        expect(manager.api.writes.single.$2, {'host_super_resolution': chosen});
+        shell.go(0);
+        await t.pumpAndSettle();
+        await operation;
+        await t.pumpWidget(const SizedBox.shrink());
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final (initial, destination, name, expected) in [
+    ('off', 'xess', 'Intel XeSS', 4),
+    ('dlss', 'fsr', 'AMD FSR', 2),
+    ('dlss', 'xess', 'Intel XeSS', 3),
+  ]) {
+    testWidgets(
+      'verified multiplier immediately follows $initial to $destination',
+      (t) async {
+        final manager = _Session();
+        manager.api.current = {
+          ...manager.api.current,
+          'engine': 'next',
+          'engine_caps': {...limits, 'known': true},
+          'config': {
+            'cpu': 3,
+            'memory_mb': 1536,
+            'fps': 240,
+            'host_frame_generation': initial != 'off',
+            'host_frame_generation_backend': initial,
+            'host_frame_generation_available': true,
+            'host_frame_generation_backends': ['fsr', 'xess', 'dlss'],
+            'host_frame_generation_multiplier': initial == 'dlss' ? 6 : 2,
+            'host_frame_generation_multipliers': initial == 'dlss'
+                ? [2, 3, 4, 5, 6]
+                : [],
+            'host_frame_generation_multipliers_by_backend': {
+              'fsr': [2],
+              'xess': [2, 3, 4],
+              'dlss': [2, 3, 4, 5, 6],
+            },
+          },
+        };
+        manager.instances = [manager.api.current];
+        addTearDown(manager.api.close);
+        await t.pumpWidget(Launcher(manager: manager));
+        await t.pumpAndSettle();
+        final shell = t.state<ShellState>(find.byType(Shell));
+        shell.openInstance(2);
+        await t.pumpAndSettle();
+        shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+        final operation = shell.editInstance(manager.instances.single);
+        await t.pumpAndSettle();
+        final backend = find.byKey(
+          const ValueKey('host-frame-generation-backend'),
+        );
+        final picker = find.byKey(
+          const ValueKey('host-frame-generation-multiplier'),
+        );
+        await t.ensureVisible(backend);
+        if (initial == 'dlss') {
+          expect(t.widget<ManagerComboBox<int>>(picker).value, 6);
+        } else {
+          expect(picker, findsNothing);
+        }
+        await t.tap(backend);
+        await t.pumpAndSettle();
+        await t.tap(find.text(name).last);
+        await t.pumpAndSettle();
+        expect(manager.api.writes, isEmpty);
+        if (destination == 'fsr') {
+          expect(picker, findsNothing);
+        } else {
+          await t.ensureVisible(picker);
+          final control = t.widget<ManagerComboBox<int>>(picker);
+          expect(control.value, 2);
+          expect(control.items!.map((i) => i.value), [2, 3, 4]);
+          await t.tap(picker);
+          await t.pumpAndSettle();
+          await t.tap(
+            find
+                .text(
+                  shell.strings.hostFrameGenerationMultiplierValue(expected),
+                )
+                .last,
+          );
+          await t.pumpAndSettle();
+          expect(t.widget<ManagerComboBox<int>>(picker).value, expected);
+        }
+        final save = find.text(shell.strings.save);
+        await t.ensureVisible(save);
+        await t.tap(save);
+        await t.pumpAndSettle();
+        expect(manager.api.writes.single.$2, {
+          'host_frame_generation_backend': destination,
+          'host_frame_generation_multiplier': expected,
+        });
+        shell.go(0);
+        await t.pumpAndSettle();
+        await operation;
+        await t.pumpWidget(const SizedBox.shrink());
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+  testWidgets('verified DLSS multiplier is independent of spatial resolution', (
+    t,
+  ) async {
+    final manager = _Session();
+    manager.api.current = {
+      ...manager.api.current,
+      'engine': 'next',
+      'engine_caps': {...limits, 'known': true},
+      'config': {
+        'cpu': 3,
+        'memory_mb': 1536,
+        'fps': 240,
+        'host_super_resolution': '1440p',
+        'host_super_resolution_available': true,
+        'host_super_resolution_targets': ['1080p', '1440p'],
+        'host_frame_generation': true,
+        'host_frame_generation_backend': 'dlss',
+        'host_frame_generation_available': true,
+        'host_frame_generation_backends': ['dlss'],
+        'host_frame_generation_multiplier': 2,
+        'host_frame_generation_multipliers': [2, 3, 4],
+      },
+    };
+    manager.instances = [manager.api.current];
+    addTearDown(manager.api.close);
+    await t.pumpWidget(Launcher(manager: manager));
+    await t.pumpAndSettle();
+    final shell = t.state<ShellState>(find.byType(Shell));
+    shell.openInstance(2);
+    await t.pumpAndSettle();
+    shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+    final operation = shell.editInstance(manager.instances.single);
+    await t.pumpAndSettle();
+    final backend = find.byKey(const ValueKey('host-frame-generation-backend'));
+    expect(
+      t.widget<ManagerComboBox<String>>(backend).items!.map((i) => i.value),
+      ['off', 'dlss'],
+    );
+    final picker = find.byKey(
+      const ValueKey('host-frame-generation-multiplier'),
+    );
+    await t.ensureVisible(picker);
+    expect(t.widget<ManagerComboBox<int>>(picker).value, 2);
+    await t.tap(picker);
+    await t.pumpAndSettle();
+    await t.tap(
+      find.text(shell.strings.hostFrameGenerationMultiplierValue(4)).last,
+    );
+    await t.pumpAndSettle();
+    expect(t.widget<ManagerComboBox<int>>(picker).value, 4);
+    final save = find.text(shell.strings.save);
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await t.pumpAndSettle();
+    expect(manager.api.writes.single.$2, {
+      'host_frame_generation_multiplier': 4,
+    });
+    shell.go(0);
+    await t.pumpAndSettle();
+    await operation;
+    await t.pumpWidget(const SizedBox.shrink());
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'unadvertised host super resolution and DLSS multiplier stay hidden',
+    (t) async {
+      final manager = _Session();
+      manager.api.current = {
+        ...manager.api.current,
+        'engine': 'next',
+        'engine_caps': {...limits, 'known': true},
+        'config': {
+          'cpu': 3,
+          'memory_mb': 1536,
+          'fps': 240,
+          'host_super_resolution': 'off',
+          'host_super_resolution_available': false,
+          'host_super_resolution_targets': ['1080p'],
+          'host_frame_generation': true,
+          'host_frame_generation_backend': 'fsr',
+          'host_frame_generation_available': true,
+          'host_frame_generation_backends': ['fsr'],
+          'host_frame_generation_multiplier': 2,
+          'host_frame_generation_multipliers': [2],
+        },
+      };
+      manager.instances = [manager.api.current];
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('host-super-resolution')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('host-frame-generation-multiplier')),
+        findsNothing,
+      );
+      final picker = find.byKey(
+        const ValueKey('host-frame-generation-backend'),
+      );
+      expect(
+        t.widget<ManagerComboBox<String>>(picker).items!.map((i) => i.value),
+        ['off', 'fsr'],
+      );
+      expect(manager.api.writes, isEmpty);
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test('backend capability conflict compares values, not list identity', () {
+    Json instance(List<String> backends) => {
+      'config': {
+        'host_frame_generation_backend': 'off',
+        'host_frame_generation_backends': backends,
+      },
+    };
+    expect(
+      settingsConflict(instance(['fsr', 'xess']), instance(['xess', 'fsr']), [
+        'host_frame_generation_backend',
+      ]),
+      false,
+    );
+    expect(
+      settingsConflict(instance(['fsr', 'xess']), instance(['fsr']), [
+        'host_frame_generation_backend',
+      ]),
+      true,
+    );
+  });
+
+  testWidgets(
     'choosing the displayed default repairs an invalid saved Next frame rate',
     (t) async {
       final manager = _Session();

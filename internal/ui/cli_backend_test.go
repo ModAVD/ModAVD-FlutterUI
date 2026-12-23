@@ -489,6 +489,23 @@ func TestCLIBackendDelegatesAllSubcommands(t *testing.T) {
 	if _, err := b.Update(ctx, 2, emu.UpdateRequest{DataDiskAuto: true, DataPartitionGB: &gb}); errs.CodeOf(err) != errs.InvalidArgument {
 		t.Fatalf("expected InvalidArgument on conflicting DataDiskAuto + DataPartitionGB, got %v", err)
 	}
+	dlss := "dlss"
+	mult := 6
+	resolution := "1440p"
+	enable := true
+	if up, err := b.Update(ctx, 2, emu.UpdateRequest{HostFrameGenerationBackend: &dlss, HostFrameGeneration: &enable, HostFrameGenerationMultiplier: &mult, HostSuperResolution: &resolution}); err != nil {
+		t.Fatalf("host display Update = %v", err)
+	} else {
+		for _, want := range []string{"--host-frame-generation=dlss", "--host-frame-generation-multiplier=6", "--host-super-resolution=1440p"} {
+			if !strings.Contains(up.Instance.Title, want) {
+				t.Fatalf("host display Update args %q missing %q", up.Instance.Title, want)
+			}
+		}
+	}
+	disable := false
+	if _, err := b.Update(ctx, 2, emu.UpdateRequest{HostFrameGenerationBackend: &dlss, HostFrameGeneration: &disable}); errs.CodeOf(err) != errs.InvalidArgument {
+		t.Fatalf("conflicting host display Update = %v", err)
+	}
 	dpi := 0
 	showFPS := true
 	smartMem := false

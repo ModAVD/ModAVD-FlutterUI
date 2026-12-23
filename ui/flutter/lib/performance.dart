@@ -8,6 +8,7 @@ import 'l10n/generated/app_localizations.dart';
 import 'l10n/locale_policy.dart';
 import 'motion_presence.dart';
 import 'presentation/manager_controls.dart';
+import 'presentation/manager_combo_box.dart';
 import 'quiet_slider.dart';
 import 'presentation/manager_typography.dart';
 
@@ -86,6 +87,18 @@ class PerformancePicker extends StatelessWidget {
     this.onFpsSelected,
     this.windowFps,
     this.onWindowFps,
+    this.hostFrameGeneration,
+    this.hostFrameGenerationAvailable = false,
+    this.onHostFrameGeneration,
+    this.hostFrameGenerationBackend,
+    this.hostFrameGenerationBackends = const {},
+    this.onHostFrameGenerationBackend,
+    this.hostSuperResolution,
+    this.hostSuperResolutionTargets = const {},
+    this.onHostSuperResolution,
+    this.hostFrameGenerationMultiplier,
+    this.hostFrameGenerationMultipliers = const {},
+    this.onHostFrameGenerationMultiplier,
     this.smartMemory,
     this.onSmartMemory,
     this.additionalRow,
@@ -99,6 +112,18 @@ class PerformancePicker extends StatelessWidget {
   final VoidCallback? onFpsSelected;
   final bool? windowFps;
   final ValueChanged<bool>? onWindowFps;
+  final bool? hostFrameGeneration;
+  final bool hostFrameGenerationAvailable;
+  final ValueChanged<bool>? onHostFrameGeneration;
+  final String? hostFrameGenerationBackend;
+  final Set<String> hostFrameGenerationBackends;
+  final ValueChanged<String>? onHostFrameGenerationBackend;
+  final String? hostSuperResolution;
+  final Set<String> hostSuperResolutionTargets;
+  final ValueChanged<String>? onHostSuperResolution;
+  final int? hostFrameGenerationMultiplier;
+  final Set<int> hostFrameGenerationMultipliers;
+  final ValueChanged<int>? onHostFrameGenerationMultiplier;
   final bool? smartMemory;
   final ValueChanged<bool>? onSmartMemory;
   final PerformanceAdditionalRowBuilder? additionalRow;
@@ -460,6 +485,171 @@ class PerformancePicker extends StatelessWidget {
                         ? strings.showWindowFpsLinuxHint
                         : strings.showWindowFpsHint,
                     toggle: true,
+                  ),
+                ),
+              ],
+              if (hostSuperResolution case final selectedResolution?) ...[
+                const SizedBox(height: 12),
+                panel(
+                  row(
+                    strings.hostSuperResolution,
+                    Semantics(
+                      label: strings.hostSuperResolution,
+                      child: ManagerComboBox<String>(
+                        key: const ValueKey('host-super-resolution'),
+                        value: selectedResolution,
+                        isExpanded: true,
+                        items: [
+                          ManagerComboBoxItem(
+                            key: const ValueKey('host-super-resolution-off'),
+                            value: 'off',
+                            child: Text(strings.hostSuperResolutionOff),
+                          ),
+                          for (final value in const ['1080p', '1440p', '2160p'])
+                            if (hostSuperResolutionTargets.contains(value) ||
+                                selectedResolution == value)
+                              ManagerComboBoxItem(
+                                value: value,
+                                enabled: hostSuperResolutionTargets.contains(
+                                  value,
+                                ),
+                                child: Text(value),
+                              ),
+                        ],
+                        onChanged:
+                            hostSuperResolutionTargets.isNotEmpty ||
+                                selectedResolution != 'off'
+                            ? (value) {
+                                if (value != null &&
+                                    (value == 'off' ||
+                                        hostSuperResolutionTargets.contains(
+                                          value,
+                                        ))) {
+                                  onHostSuperResolution?.call(value);
+                                }
+                              }
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (hostFrameGenerationBackend case final selectedBackend?) ...[
+                const SizedBox(height: 12),
+                panel(
+                  row(
+                    strings.hostFrameGeneration,
+                    Semantics(
+                      label: strings.hostFrameGeneration,
+                      child: ManagerComboBox<String>(
+                        key: const ValueKey('host-frame-generation-backend'),
+                        value: selectedBackend,
+                        isExpanded: true,
+                        items: [
+                          ManagerComboBoxItem(
+                            value: 'off',
+                            child: Text(strings.hostFrameGenerationOff),
+                          ),
+                          if (hostFrameGenerationBackends.contains('fsr') ||
+                              selectedBackend == 'fsr')
+                            ManagerComboBoxItem(
+                              value: 'fsr',
+                              enabled: hostFrameGenerationBackends.contains(
+                                'fsr',
+                              ),
+                              child: Text(strings.hostFrameGenerationFsr),
+                            ),
+                          if (hostFrameGenerationBackends.contains('xess') ||
+                              selectedBackend == 'xess')
+                            ManagerComboBoxItem(
+                              value: 'xess',
+                              enabled: hostFrameGenerationBackends.contains(
+                                'xess',
+                              ),
+                              child: Text(strings.hostFrameGenerationXess),
+                            ),
+                          if (hostFrameGenerationBackends.contains('dlss') ||
+                              selectedBackend == 'dlss')
+                            ManagerComboBoxItem(
+                              value: 'dlss',
+                              enabled: hostFrameGenerationBackends.contains(
+                                'dlss',
+                              ),
+                              child: Text(strings.hostFrameGenerationDlss),
+                            ),
+                        ],
+                        onChanged:
+                            hostFrameGenerationBackends.isNotEmpty ||
+                                selectedBackend != 'off'
+                            ? (value) {
+                                if (value != null &&
+                                    (value == 'off' ||
+                                        hostFrameGenerationBackends.contains(
+                                          value,
+                                        ))) {
+                                  onHostFrameGenerationBackend?.call(value);
+                                }
+                              }
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ] else if (hostFrameGeneration case final checked?) ...[
+                const SizedBox(height: 12),
+                panel(
+                  row(
+                    strings.hostFrameGeneration,
+                    Semantics(
+                      label: strings.hostFrameGeneration,
+                      child: ToggleSwitch(
+                        key: const ValueKey('host-frame-generation'),
+                        checked: checked,
+                        onChanged: hostFrameGenerationAvailable || checked
+                            ? onHostFrameGeneration
+                            : null,
+                      ),
+                    ),
+                    toggle: true,
+                  ),
+                ),
+              ],
+              if (hostFrameGenerationMultiplier case final multiplier?) ...[
+                const SizedBox(height: 12),
+                panel(
+                  row(
+                    strings.hostFrameGenerationMultiplier,
+                    Semantics(
+                      label: strings.hostFrameGenerationMultiplier,
+                      child: ManagerComboBox<int>(
+                        key: const ValueKey('host-frame-generation-multiplier'),
+                        value: multiplier,
+                        isExpanded: true,
+                        items: [
+                          for (final value in ({
+                            ...hostFrameGenerationMultipliers,
+                            multiplier,
+                          }.toList()..sort()))
+                            ManagerComboBoxItem(
+                              value: value,
+                              enabled: hostFrameGenerationMultipliers.contains(
+                                value,
+                              ),
+                              child: Text(
+                                strings.hostFrameGenerationMultiplierValue(
+                                  value,
+                                ),
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null &&
+                              hostFrameGenerationMultipliers.contains(value)) {
+                            onHostFrameGenerationMultiplier?.call(value);
+                          }
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ],

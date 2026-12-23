@@ -1,4 +1,5 @@
 import 'instance_state.dart';
+import 'host_display.dart';
 import 'values.dart';
 
 /// An index can be reused. Bind an edit to the session and instance the user saw.
@@ -39,6 +40,29 @@ bool settingsConflict(Json original, Json current, Iterable<String> changed) {
       'dpi' => config['dpi_setting'],
       'smart_memory_optimization' => smartMemorySetting(row),
       'fps' => (config['fps'], config['fps_invalid'] == true),
+      'host_frame_generation_backend' => (
+        config['host_frame_generation_backend'],
+        config['host_frame_generation_available'],
+        config['host_frame_generation_backends'] is List
+            ? (config['host_frame_generation_backends'] as List).contains('fsr')
+            : false,
+        config['host_frame_generation_backends'] is List
+            ? (config['host_frame_generation_backends'] as List).contains(
+                'xess',
+              )
+            : false,
+        config['host_frame_generation_backends'] is List
+            ? (config['host_frame_generation_backends'] as List).contains(
+                'dlss',
+              )
+            : false,
+      ),
+      'host_super_resolution' => hostResolutionConflictValue(config),
+      'host_frame_generation_multiplier' => hostMultiplierConflictValue(config),
+      'host_frame_generation' => (
+        config['host_frame_generation'],
+        config['host_frame_generation_available'],
+      ),
       'device_profile' => val(config['device_profile'], 'default'),
       'data_partition_gb' || 'data_disk_auto' => (
         config['data_disk_mode'],
