@@ -583,11 +583,18 @@ func TestMilestone2NewCommands(t *testing.T) {
 		}
 	}
 
-	// proxy-suggest & proxy-probe need no root
+	// proxy-suggest & proxy-probe need no root. Supply a typed SOCKS5
+	// suggestion so this test does not depend on the runner's proxy settings
+	// or contact a live proxy. The real command must map host loopback.
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:12345")
 	h = newHarness()
 	h.rootErr = errs.New(errs.NotFound, "没有根目录")
-	if r := h.run(t, nil, "proxy-suggest", "--json", "--root", `Z:\nowhere`); r.code != 0 || h.newCalls != 0 {
+	r = h.run(t, nil, "proxy-suggest", "--json", "--root", `Z:\nowhere`)
+	if r.code != 0 || h.newCalls != 0 {
 		t.Fatalf("proxy-suggest: code=%d newCalls=%d stdout=%s stderr=%s", r.code, h.newCalls, r.stdout, r.stderr)
+	}
+	if got := envelope(t, r.stdout)["data"].(map[string]any)["server"]; got != "socks5://10.0.2.2:12345" {
+		t.Fatalf("proxy-suggest server = %v, want guest loopback", got)
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
