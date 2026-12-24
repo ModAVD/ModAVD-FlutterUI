@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
@@ -77,15 +77,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Flutter dependency restore failed.' }
           flutter analyze --no-pub
           if ($LASTEXITCODE -ne 0) { throw 'Flutter analysis failed.' }
-          flutter test --no-pub test/manager_launch_test.dart test/creation_flow_test.dart
+          flutter test --no-pub test/manager_launch_test.dart test/creation_flow_test.dart test/host_display_test.dart test/manager_state_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Flutter launcher test failed.' }
       - name: Build Windows Go manager, CLI and Flutter
         shell: pwsh
         run: ./build-flutterui.ps1
       - name: Package Windows zip
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         shell: pwsh
         run: |
-          $ver = '${{ inputs.tag }}' -replace '^v', ''
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-flutterui\.[0-9]+$') {
+            throw 'Invalid FlutterUI preview tag.'
+          }
+          $ver = $env:RELEASE_TAG -replace '^v', ''
           $out = "dist/ModAVD-FlutterUI-$ver-win-x64.zip"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path ./out/flutterui/* -DestinationPath $out -Force
@@ -148,15 +153,18 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub test/manager_launch_test.dart test/managed_owner_test.dart \
-            test/creation_flow_test.dart test/backend_test.dart test/windows_frame_bench_test.dart
+            test/creation_flow_test.dart test/backend_test.dart test/windows_frame_bench_test.dart test/host_display_test.dart test/manager_state_test.dart
       - name: Test and build Linux manager
         run: |
           python3 -I scripts/test_install_desktop.py
           go test -tags modavd_flutter ./cmd/modavd-gui
           ./build.sh flutter
       - name: Package Linux tar.gz
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          ver="${{ inputs.tag }}"
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-flutterui\.[0-9]+$ ]] || { echo 'Invalid FlutterUI preview tag.' >&2; exit 1; }
+          ver="$RELEASE_TAG"
           ver="${ver#v}"
           mkdir -p dist
           tar -czf "dist/ModAVD-FlutterUI-${ver}-linux-x64.tar.gz" \
@@ -170,6 +178,8 @@ jobs:
           retention-days: 7
 
   publish:
+    permissions:
+      contents: write
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -200,7 +210,7 @@ jobs:
           - \`SHA256SUMS.txt\` 校验表
           EOF
           gh release create "$TAG" \
-            --repo "${{ github.repository }}" \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
             --prerelease \
             --title "$TITLE" \

@@ -1178,3 +1178,44 @@ func TestRunDrainsLoopsAndCancelsHTTPBaseContext(t *testing.T) {
 		t.Fatal("SSE stream did not close on Run exit")
 	}
 }
+
+// The Flutter transport decodes and re-encodes Manager JSON. Missing fields
+// must stay missing while an explicit empty capability map remains authoritative.
+func TestHostDisplayConfigCapabilityRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		input   string
+		present bool
+	}{
+		{"before host display", `{}`, false},
+		{"legacy flat multipliers", `{"host_frame_generation":false,"host_frame_generation_backend":"dlss","host_frame_generation_multipliers":[2,4,6]}`, false},
+		{"explicit empty map", `{"host_frame_generation":false,"host_frame_generation_multipliers_by_backend":{}}`, true},
+		{"per-provider map", `{"host_frame_generation":true,"host_frame_generation_multipliers_by_backend":{"dlss":[2,4,6],"fsr":[2]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg emu.InstanceConfig
+			if err := json.Unmarshal([]byte(tc.input), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got, want map[string]json.RawMessage
+			if err := json.Unmarshal(wire, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.input), &want); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"host_frame_generation", "host_frame_generation_multipliers_by_backend"} {
+				if string(got[key]) != string(want[key]) {
+					t.Fatalf("%s: got %s, want %s", key, got[key], want[key])
+				}
+			}
+			if _, ok := got["host_frame_generation_multipliers_by_backend"]; ok != tc.present {
+				t.Fatalf("per-provider map presence = %v, want %v", ok, tc.present)
+			}
+		})
+	}
+}

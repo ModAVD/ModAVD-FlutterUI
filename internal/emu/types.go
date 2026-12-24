@@ -37,12 +37,12 @@ type Screencap struct {
 
 type InstanceConfig struct {
 	ShowWindowFPS                           bool             `json:"show_window_fps"`
-	HostFrameGeneration                     bool             `json:"host_frame_generation"`
+	HostFrameGeneration                     *bool            `json:"host_frame_generation,omitempty"`
 	HostFrameGenerationAvailable            bool             `json:"host_frame_generation_available"`
 	HostFrameGenerationBackend              string           `json:"host_frame_generation_backend"`
 	HostFrameGenerationBackends             []string         `json:"host_frame_generation_backends"`
 	HostFrameGenerationMultiplier           int              `json:"host_frame_generation_multiplier"`
-	HostFrameGenerationMultipliersByBackend map[string][]int `json:"host_frame_generation_multipliers_by_backend"`
+	HostFrameGenerationMultipliersByBackend map[string][]int `json:"host_frame_generation_multipliers_by_backend,omitzero"`
 	HostFrameGenerationMultipliers          []int            `json:"host_frame_generation_multipliers"`
 	HostSuperResolution                     string           `json:"host_super_resolution"`
 	HostSuperResolutionAvailable            bool             `json:"host_super_resolution_available"`
