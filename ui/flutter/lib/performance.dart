@@ -89,6 +89,7 @@ class PerformancePicker extends StatelessWidget {
     this.onWindowFps,
     this.hostFrameGeneration,
     this.hostFrameGenerationAvailable = false,
+    this.hostFrameGenerationPending = false,
     this.onHostFrameGeneration,
     this.hostFrameGenerationBackend,
     this.hostFrameGenerationBackends = const {},
@@ -114,6 +115,7 @@ class PerformancePicker extends StatelessWidget {
   final ValueChanged<bool>? onWindowFps;
   final bool? hostFrameGeneration;
   final bool hostFrameGenerationAvailable;
+  final bool hostFrameGenerationPending;
   final ValueChanged<bool>? onHostFrameGeneration;
   final String? hostFrameGenerationBackend;
   final Set<String> hostFrameGenerationBackends;
@@ -579,8 +581,9 @@ class PerformancePicker extends StatelessWidget {
                             ),
                         ],
                         onChanged:
-                            hostFrameGenerationBackends.isNotEmpty ||
-                                selectedBackend != 'off'
+                            !hostFrameGenerationPending &&
+                                (hostFrameGenerationBackends.isNotEmpty ||
+                                    selectedBackend != 'off')
                             ? (value) {
                                 if (value != null &&
                                     (value == 'off' ||
@@ -593,6 +596,9 @@ class PerformancePicker extends StatelessWidget {
                             : null,
                       ),
                     ),
+                    hint: hostFrameGenerationPending
+                        ? strings.unknownState
+                        : null,
                   ),
                 ),
               ] else if (hostFrameGeneration case final checked?) ...[
@@ -605,13 +611,22 @@ class PerformancePicker extends StatelessWidget {
                       child: ToggleSwitch(
                         key: const ValueKey('host-frame-generation'),
                         checked: checked,
-                        onChanged: hostFrameGenerationAvailable || checked
+                        onChanged: !hostFrameGenerationPending &&
+                                (hostFrameGenerationAvailable || checked)
                             ? onHostFrameGeneration
                             : null,
                       ),
                     ),
+                    hint: hostFrameGenerationPending
+                        ? strings.unknownState
+                        : null,
                     toggle: true,
                   ),
+                ),
+              ] else if (hostFrameGenerationPending) ...[
+                const SizedBox(height: 12),
+                panel(
+                  row(strings.hostFrameGeneration, Text(strings.unknownState)),
                 ),
               ],
               if (hostFrameGenerationMultiplier case final multiplier?) ...[
@@ -642,12 +657,16 @@ class PerformancePicker extends StatelessWidget {
                               ),
                             ),
                         ],
-                        onChanged: (value) {
-                          if (value != null &&
-                              hostFrameGenerationMultipliers.contains(value)) {
-                            onHostFrameGenerationMultiplier?.call(value);
-                          }
-                        },
+                        onChanged: hostFrameGenerationPending
+                            ? null
+                            : (value) {
+                                if (value != null &&
+                                    hostFrameGenerationMultipliers.contains(
+                                      value,
+                                    )) {
+                                  onHostFrameGenerationMultiplier?.call(value);
+                                }
+                              },
                       ),
                     ),
                   ),

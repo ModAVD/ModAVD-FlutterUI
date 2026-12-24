@@ -43,6 +43,7 @@ bool settingsConflict(Json original, Json current, Iterable<String> changed) {
       'host_frame_generation_backend' => (
         config['host_frame_generation_backend'],
         config['host_frame_generation_available'],
+        config['host_frame_generation_pending'] == true,
         config['host_frame_generation_backends'] is List
             ? (config['host_frame_generation_backends'] as List).contains('fsr')
             : false,
@@ -62,6 +63,7 @@ bool settingsConflict(Json original, Json current, Iterable<String> changed) {
       'host_frame_generation' => (
         config['host_frame_generation'],
         config['host_frame_generation_available'],
+        config['host_frame_generation_pending'] == true,
       ),
       'device_profile' => val(config['device_profile'], 'default'),
       'data_partition_gb' || 'data_disk_auto' => (

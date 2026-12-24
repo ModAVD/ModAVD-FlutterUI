@@ -1,11 +1,67 @@
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:modavd_fluent/domain/engine_resources.dart';
 import 'package:modavd_fluent/domain/host_display.dart';
 import 'package:modavd_fluent/domain/instance_target.dart';
 import 'package:modavd_fluent/domain/values.dart';
+import 'package:modavd_fluent/l10n/generated/app_localizations.dart';
+import 'package:modavd_fluent/l10n/generated/app_localizations_en.dart';
+import 'package:modavd_fluent/performance.dart';
+import 'package:modavd_fluent/presentation/manager_combo_box.dart';
 
 Json next(Json config) => {'engine': 'next', 'config': config};
 
 void main() {
+  testWidgets('pending frame generation preserves the saved disabled controls', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final strings = AppLocalizationsEn();
+    final limits = EngineResources.read({}, 'next');
+    Widget form(bool pending) => FluentApp(
+      localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        FluentLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('en'),
+      home: PerformancePicker(
+        mode: PerformanceMode.recommended,
+        selected: performancePreset(limits, false),
+        limits: limits,
+        onMode: (_) {},
+        onTune: (_) {},
+        hostFrameGenerationPending: pending,
+        hostFrameGenerationBackend: 'dlss',
+        hostFrameGenerationBackends: pending ? {} : {'fsr', 'dlss'},
+        hostFrameGenerationMultiplier: 6,
+        hostFrameGenerationMultipliers: pending ? {} : {2, 6},
+        onHostFrameGenerationBackend: (_) {},
+        onHostFrameGenerationMultiplier: (_) {},
+        smartMemory: false,
+        onSmartMemory: (_) {},
+      ),
+    );
+    final provider = find.byKey(const ValueKey('host-frame-generation-backend'));
+    final multiplier = find.byKey(
+      const ValueKey('host-frame-generation-multiplier'),
+    );
+    await tester.pumpWidget(form(true));
+    expect(tester.widget<ManagerComboBox<String>>(provider).value, 'dlss');
+    expect(tester.widget<ManagerComboBox<String>>(provider).onChanged, isNull);
+    expect(tester.widget<ManagerComboBox<int>>(multiplier).value, 6);
+    expect(tester.widget<ManagerComboBox<int>>(multiplier).onChanged, isNull);
+    expect(find.text(strings.unknownState), findsOneWidget);
+    expect(tester.widget<ToggleSwitch>(
+      find.byKey(const ValueKey('smart-memory-optimization')),
+    ).onChanged, isNotNull);
+    await tester.pumpWidget(form(false));
+    expect(tester.widget<ManagerComboBox<String>>(provider).onChanged, isNotNull);
+    expect(tester.widget<ManagerComboBox<int>>(multiplier).onChanged, isNotNull);
+    expect(find.text(strings.unknownState), findsNothing);
+  });
+
   test('legacy or unsupported capability never manufactures a write', () {
     for (final row in [
       next({'resolution': 720}),
@@ -103,6 +159,46 @@ void main() {
       ).shownMultiplier('dlss'),
       isNull,
     );
+  });
+
+  test('pending probe preserves the saved multiplier and independent SR', () {
+    final config = {
+      'host_frame_generation_pending': true,
+      'host_frame_generation_available': true,
+      'host_frame_generation_backend': 'dlss',
+      'host_frame_generation_multiplier': 6,
+      'host_frame_generation_backends': ['fsr', 'dlss'],
+      'host_frame_generation_multipliers_by_backend': {
+        'fsr': [2],
+        'dlss': [2, 6],
+      },
+      'host_super_resolution': 'off',
+      'host_super_resolution_available': true,
+      'host_super_resolution_targets': ['1080p'],
+    };
+    final original = next(config);
+    final draft = HostDisplayDraft.from(original);
+    expect(draft.frameGenerationPending, isTrue);
+    expect(draft.shownMultiplier('dlss'), 6);
+    expect(draft.multiplierTargets('dlss'), isEmpty);
+    draft.selectBackend('fsr');
+    draft.selectMultiplier('dlss', 2);
+    expect(draft.shownMultiplier('dlss'), 6);
+    expect(draft.changes('fsr'), isEmpty);
+    draft.selectResolution('1080p');
+    expect(draft.changes('dlss'), {'host_super_resolution': '1080p'});
+    final ready = next({...config, 'host_frame_generation_pending': false});
+    expect(HostDisplayDraft.from(ready).frameGenerationPending, isFalse);
+    expect(HostDisplayDraft.from(ready).multiplierTargets('dlss'), {2, 6});
+    expect(settingsConflict(original, ready, ['cpu']), isFalse);
+    for (final key in [
+      'host_frame_generation',
+      'host_frame_generation_backend',
+      'host_frame_generation_multiplier',
+    ]) {
+      expect(settingsConflict(original, ready, [key]), isTrue);
+    }
+    expect(HostDisplayDraft.from(next({})).frameGenerationPending, isFalse);
   });
 
   test('per-provider map switches immediately and saves atomically', () {

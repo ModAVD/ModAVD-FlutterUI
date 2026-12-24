@@ -17,7 +17,8 @@ Set<int> _multipliers(Object? raw) => {
 };
 
 Map<String, Set<int>> _verifiedMultipliersByBackend(Json config) {
-  if (config['host_frame_generation_available'] != true ||
+  if (config['host_frame_generation_pending'] == true ||
+      config['host_frame_generation_available'] != true ||
       config['host_frame_generation_backends'] is! List) {
     return const {};
   }
@@ -48,6 +49,7 @@ final class HostDisplayDraft {
     this._originalBackend,
     this._originalMultiplier,
     this._multipliersByBackend,
+    this.frameGenerationPending,
   ) : _resolution = _originalResolution,
       _selectedBackend = _originalBackend,
       _multiplier = _originalMultiplier;
@@ -55,7 +57,7 @@ final class HostDisplayDraft {
   factory HostDisplayDraft.from(Json row) {
     final config = obj(row['config']);
     if (row['engine'] != 'next') {
-      return HostDisplayDraft._(null, const {}, null, 2, const {});
+      return HostDisplayDraft._(null, const {}, null, 2, const {}, false);
     }
     final resolution = config['host_super_resolution'];
     final backend = config['host_frame_generation_backend'];
@@ -70,12 +72,14 @@ final class HostDisplayDraft {
           : null,
       multiplier is int && multiplier >= 2 ? multiplier : 2,
       Map.unmodifiable(_verifiedMultipliersByBackend(config)),
+      config['host_frame_generation_pending'] == true,
     );
   }
 
   final String? _originalResolution, _originalBackend;
   final int _originalMultiplier;
   final Set<String> resolutionTargets;
+  final bool frameGenerationPending;
   final Map<String, Set<int>> _multipliersByBackend;
   String? _resolution, _selectedBackend;
   int _multiplier;
@@ -104,7 +108,7 @@ final class HostDisplayDraft {
   // Do not carry a multiplier between different providers. Returning to the
   // saved provider restores the saved value, so a cancelled switch is clean.
   void selectBackend(String? selectedBackend) {
-    if (selectedBackend == _selectedBackend) return;
+    if (frameGenerationPending || selectedBackend == _selectedBackend) return;
     _selectedBackend = selectedBackend;
     final options = multiplierTargets(selectedBackend);
     _multiplier = selectedBackend == _originalBackend
@@ -121,7 +125,10 @@ final class HostDisplayDraft {
   // A single verified mode (normally 2x) has nothing for the user to select.
   // The old flat capability list is bound exclusively to the saved provider.
   int? shownMultiplier(String? selectedBackend) =>
-      multiplierTargets(selectedBackend).length > 1
+      frameGenerationPending && selectedBackend == _originalBackend &&
+          hostFrameGenerationBackends.contains(selectedBackend)
+      ? _originalMultiplier
+      : multiplierTargets(selectedBackend).length > 1
       ? _valueFor(selectedBackend)
       : null;
 
@@ -141,7 +148,7 @@ final class HostDisplayDraft {
         'host_super_resolution': _resolution,
       // Pair the multiplier with a provider switch even when both were 2x.
       // The manager validates this transaction against the destination SDK.
-      if (options.contains(value) &&
+      if (!frameGenerationPending && options.contains(value) &&
           (selectedBackend != _originalBackend || value != _originalMultiplier))
         'host_frame_generation_multiplier': value,
     };
@@ -167,6 +174,7 @@ Record hostMultiplierConflictValue(Json config) {
     config['host_frame_generation_multiplier'],
     config['host_frame_generation_backend'],
     config['host_frame_generation_available'],
+    config['host_frame_generation_pending'] == true,
     options,
   );
 }

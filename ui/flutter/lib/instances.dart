@@ -782,7 +782,10 @@ extension InstancePage on ShellState {
         ? c['host_frame_generation'] as bool
         : null;
     var hostFrameGeneration = initialHostFrameGeneration;
+    final hostDisplay = HostDisplayDraft.from(item);
+    final hostFrameGenerationPending = hostDisplay.frameGenerationPending;
     final hostFrameGenerationAvailable =
+        !hostFrameGenerationPending &&
         c['host_frame_generation_available'] == true;
     final initialHostFrameGenerationBackend =
         item['engine'] == 'next' &&
@@ -792,7 +795,8 @@ extension InstancePage on ShellState {
               'xess',
               'dlss',
             }.contains(c['host_frame_generation_backend']) &&
-            c['host_frame_generation_backends'] is List
+            (hostFrameGenerationPending ||
+                c['host_frame_generation_backends'] is List)
         ? c['host_frame_generation_backend'] as String
         : null;
     var hostFrameGenerationBackend = initialHostFrameGenerationBackend;
@@ -805,7 +809,6 @@ extension InstancePage on ShellState {
             const {'fsr', 'xess', 'dlss'}.contains(value))
           value as String,
     };
-    final hostDisplay = HostDisplayDraft.from(item);
     final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
@@ -923,6 +926,7 @@ extension InstancePage on ShellState {
         onWindowFps: (value) => update(() => windowFps = value),
         hostFrameGeneration: hostFrameGeneration,
         hostFrameGenerationAvailable: hostFrameGenerationAvailable,
+        hostFrameGenerationPending: hostFrameGenerationPending,
         onHostFrameGeneration: (value) =>
             update(() => hostFrameGeneration = value),
         hostFrameGenerationBackend: hostFrameGenerationBackend,
@@ -968,10 +972,12 @@ extension InstancePage on ShellState {
         if (repairFps || tuned.fps != original.fps) 'fps': tuned.fps,
         if (windowFps != null && windowFps != initialWindowFps)
           'show_window_fps': windowFps,
-        if (hostFrameGenerationBackend != null &&
+        if (!hostFrameGenerationPending &&
+            hostFrameGenerationBackend != null &&
             hostFrameGenerationBackend != initialHostFrameGenerationBackend)
           'host_frame_generation_backend': hostFrameGenerationBackend,
-        if (initialHostFrameGenerationBackend == null &&
+        if (!hostFrameGenerationPending &&
+            initialHostFrameGenerationBackend == null &&
             hostFrameGeneration != null &&
             hostFrameGeneration != initialHostFrameGeneration)
           'host_frame_generation': hostFrameGeneration,

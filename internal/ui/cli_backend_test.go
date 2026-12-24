@@ -1189,6 +1189,7 @@ func TestHostDisplayConfigCapabilityRoundTrip(t *testing.T) {
 	}{
 		{"before host display", `{}`, false},
 		{"legacy flat multipliers", `{"host_frame_generation":false,"host_frame_generation_backend":"dlss","host_frame_generation_multipliers":[2,4,6]}`, false},
+		{"probe pending", `{"host_frame_generation":true,"host_frame_generation_backend":"dlss","host_frame_generation_multiplier":6,"host_frame_generation_pending":true,"host_frame_generation_multipliers_by_backend":{}}`, true},
 		{"explicit empty map", `{"host_frame_generation":false,"host_frame_generation_multipliers_by_backend":{}}`, true},
 		{"per-provider map", `{"host_frame_generation":true,"host_frame_generation_multipliers_by_backend":{"dlss":[2,4,6],"fsr":[2]}}`, true},
 	} {
@@ -1208,10 +1209,13 @@ func TestHostDisplayConfigCapabilityRoundTrip(t *testing.T) {
 			if err := json.Unmarshal([]byte(tc.input), &want); err != nil {
 				t.Fatal(err)
 			}
-			for _, key := range []string{"host_frame_generation", "host_frame_generation_multipliers_by_backend"} {
+			for _, key := range []string{"host_frame_generation", "host_frame_generation_pending", "host_frame_generation_multipliers_by_backend"} {
 				if string(got[key]) != string(want[key]) {
 					t.Fatalf("%s: got %s, want %s", key, got[key], want[key])
 				}
+			}
+			if tc.name == "probe pending" && (string(got["host_frame_generation_backend"]) != `"dlss"` || string(got["host_frame_generation_multiplier"]) != "6") {
+				t.Fatalf("saved provider/multiplier changed: %s", wire)
 			}
 			if _, ok := got["host_frame_generation_multipliers_by_backend"]; ok != tc.present {
 				t.Fatalf("per-provider map presence = %v, want %v", ok, tc.present)
