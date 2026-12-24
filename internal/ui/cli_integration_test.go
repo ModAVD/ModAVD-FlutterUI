@@ -147,6 +147,12 @@ func seedOfflineInstance(t *testing.T, r *root.Root, index int, engineKind strin
 	} {
 		cfg.Set(kv[0], kv[1])
 	}
+	// Linux only accepts stock Next Play images. The Windows fixture intentionally
+	// remains an incomplete Next image to exercise unsupported guest services.
+	if root.CurrentPlatform().Linux() && engineKind == "next" {
+		cfg.Set("image.sysdir.1", root.CurrentPlatform().SystemImageDir)
+		cfg.Set("PlayStore.enabled", "yes")
+	}
 	if err := avd.WriteIni(avd.ConfigPath(r, index), cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -451,8 +457,15 @@ func TestCLIBackendRealCLIIntegration(t *testing.T) {
 		}
 
 		listRes, err := b.List(ctx)
-		if err != nil || len(listRes.Instances) != 2 {
-			t.Fatalf("List = (%+v, %v), want 2 instances", listRes, err)
+		wantCount := 2
+		if root.CurrentPlatform().Linux() {
+			wantCount = 1 // Classic remains allocated but is not visible on Linux.
+		}
+		if err != nil || len(listRes.Instances) != wantCount {
+			t.Fatalf("List = (%+v, %v), want %d instances", listRes, err, wantCount)
+		}
+		if wantCount == 1 && listRes.Instances[0].Index != 0 {
+			t.Fatalf("List on Linux exposes the wrong instance: %+v", listRes)
 		}
 
 		// Start on an instance without SDK preserves structured *errs.Error (code, advice, details).
@@ -527,11 +540,29 @@ func TestCLIBackendRealCLIIntegration(t *testing.T) {
 			}
 		}
 
-		// SetAppProxy / AppProxy round-trip on an instance supported on this host.
-		proxyIdx := 2
-		if runtime.GOOS == "linux" {
-			proxyIdx = 0
+		// Stock Linux Next has no bundled guest service modules. Confirm that
+		// a rejected proxy enable does not persist anything, rather than
+		// requiring a service the Linux engine does not provide.
+		if root.CurrentPlatform().Linux() {
+			_, err := b.SetAppProxy(ctx, 0, appproxy.Change{
+				Enabled: ptrBool(true),
+				Server:  ptrStr("http://127.0.0.1:8080"),
+				Apps:    &[]string{"com.example.game"},
+			})
+			if errs.CodeOf(err) != errs.Unsupported {
+				t.Fatalf("SetAppProxy on stock Linux Next = %v, want unsupported", err)
+			}
+			got, err := b.AppProxy(ctx, 0)
+			if err != nil || got.Enabled || got.Server != "" || len(got.Apps) != 0 {
+				t.Fatalf("unsupported proxy changed saved state: (%+v, %v)", got, err)
+			}
+			if _, err := b.SetAppProxy(ctx, 0, appproxy.Change{}); errs.CodeOf(err) != errs.Usage {
+				t.Fatalf("SetAppProxy(0, empty) err = %v, want usage", err)
+			}
+			return
 		}
+		// SetAppProxy / AppProxy round-trip on a Classic instance.
+		proxyIdx := 2
 		proxyAddr := startLocalConnectProxy(t)
 		_, proxyPort, err := net.SplitHostPort(proxyAddr)
 		if err != nil {

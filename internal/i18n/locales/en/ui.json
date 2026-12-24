@@ -342,7 +342,6 @@
   "实例 %d 回收并整理完成": "instance %d reclaimed and compacted",
   "已打开同包 Flutter 管理器窗口 (PID %d)": "Opened the bundled Flutter manager window (PID %d)",
   "保存迁移提示设置失败": "Could not save the migration reminder preference",
-  "至少给出 title、memory_mb、cpu、fps、resolution、dpi、orientation、data_partition_gb、data_disk_auto、language、time_zone、diagnostics、sound、app_keepalive、boss_key、smart_memory_optimization、device_profile、show_window_fps 中的一项": "Give at least one of title, memory_mb, cpu, fps, resolution, dpi, orientation, data_partition_gb, data_disk_auto, language, time_zone, diagnostics, sound, app_keepalive, boss_key, smart_memory_optimization, device_profile or show_window_fps",
   "创建命令行输入管道失败": "Failed to create command-line input pipe",
   "创建命令行输出管道失败": "Failed to create command-line output pipe",
   "创建命令行错误管道失败": "Failed to create command-line error pipe",
@@ -352,5 +351,6 @@
   "编码游戏列表失败": "Failed to encode game list",
   "resume 缺少实例编号": "resume requires an instance index",
   "数据盘只能二选一：自动扩盘，或者指定大小": "Choose one for the data disk: automatic size, or a fixed size",
-  "没有要改的：on、off、--server、--apps、--add、--remove 至少给一项": "Nothing to change: give at least one of on, off, --server, --apps, --add, --remove"
+  "没有要改的：on、off、--server、--apps、--add、--remove 至少给一项": "Nothing to change: give at least one of on, off, --server, --apps, --add, --remove",
+  "至少给出 title、memory_mb、cpu、fps、resolution、dpi、orientation、data_partition_gb、data_disk_auto、language、time_zone、diagnostics、sound、app_keepalive、boss_key、smart_memory_optimization、device_profile、show_window_fps、host_frame_generation、host_frame_generation_multiplier、host_super_resolution 中的一项": "Specify at least one of title, memory_mb, cpu, fps, resolution, dpi, orientation, data_partition_gb, data_disk_auto, language, time_zone, diagnostics, sound, app_keepalive, boss_key, smart_memory_optimization, device_profile, show_window_fps, host_frame_generation, host_frame_generation_multiplier, host_super_resolution"
 }

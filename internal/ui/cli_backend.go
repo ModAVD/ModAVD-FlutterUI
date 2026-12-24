@@ -694,6 +694,21 @@ func (b cliBackend) Update(ctx context.Context, i int, req emu.UpdateRequest) (*
 	if req.SmartMemoryOptimization != nil {
 		args = append(args, "--smart-memory-optimization="+onOff(*req.SmartMemoryOptimization))
 	}
+	if req.HostSuperResolution != nil {
+		args = append(args, "--host-super-resolution="+*req.HostSuperResolution)
+	}
+	if req.HostFrameGenerationMultiplier != nil {
+		args = append(args, "--host-frame-generation-multiplier="+strconv.Itoa(*req.HostFrameGenerationMultiplier))
+	}
+	if req.HostFrameGenerationBackend != nil {
+		value := *req.HostFrameGenerationBackend
+		if req.HostFrameGeneration != nil && *req.HostFrameGeneration != (value != "off") {
+			return nil, errs.New(errs.InvalidArgument, "conflicting host frame generation settings")
+		}
+		args = append(args, "--host-frame-generation="+value)
+	} else if req.HostFrameGeneration != nil {
+		args = append(args, "--host-frame-generation="+onOff(*req.HostFrameGeneration))
+	}
 	var res emu.UpdateResult
 	if err := b.runCLIJSON(ctx, args, nil, &res); err != nil {
 		return nil, err

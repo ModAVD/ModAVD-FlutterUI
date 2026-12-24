@@ -23,6 +23,9 @@ func (m *Manager) DeviceOptions(_ context.Context, i int) (*DeviceOptions, error
 	if in.Engine != engine.Next {
 		return nil, errs.New(errs.Unsupported, "机型预设仅适用于新引擎")
 	}
+	if _, err := strictEngine(in); err != nil {
+		return nil, err
+	}
 	return &DeviceOptions{DeviceProfiles: avd.DeviceProfiles(), ProfileAvailable: m.deviceProfilesAvailable(in)}, nil
 }
 

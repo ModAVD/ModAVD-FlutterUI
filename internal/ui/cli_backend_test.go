@@ -489,6 +489,23 @@ func TestCLIBackendDelegatesAllSubcommands(t *testing.T) {
 	if _, err := b.Update(ctx, 2, emu.UpdateRequest{DataDiskAuto: true, DataPartitionGB: &gb}); errs.CodeOf(err) != errs.InvalidArgument {
 		t.Fatalf("expected InvalidArgument on conflicting DataDiskAuto + DataPartitionGB, got %v", err)
 	}
+	dlss := "dlss"
+	mult := 6
+	resolution := "1440p"
+	enable := true
+	if up, err := b.Update(ctx, 2, emu.UpdateRequest{HostFrameGenerationBackend: &dlss, HostFrameGeneration: &enable, HostFrameGenerationMultiplier: &mult, HostSuperResolution: &resolution}); err != nil {
+		t.Fatalf("host display Update = %v", err)
+	} else {
+		for _, want := range []string{"--host-frame-generation=dlss", "--host-frame-generation-multiplier=6", "--host-super-resolution=1440p"} {
+			if !strings.Contains(up.Instance.Title, want) {
+				t.Fatalf("host display Update args %q missing %q", up.Instance.Title, want)
+			}
+		}
+	}
+	disable := false
+	if _, err := b.Update(ctx, 2, emu.UpdateRequest{HostFrameGenerationBackend: &dlss, HostFrameGeneration: &disable}); errs.CodeOf(err) != errs.InvalidArgument {
+		t.Fatalf("conflicting host display Update = %v", err)
+	}
 	dpi := 0
 	showFPS := true
 	smartMem := false
@@ -1159,5 +1176,50 @@ func TestRunDrainsLoopsAndCancelsHTTPBaseContext(t *testing.T) {
 	case <-reqCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("SSE stream did not close on Run exit")
+	}
+}
+
+// The Flutter transport decodes and re-encodes Manager JSON. Missing fields
+// must stay missing while an explicit empty capability map remains authoritative.
+func TestHostDisplayConfigCapabilityRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		input   string
+		present bool
+	}{
+		{"before host display", `{}`, false},
+		{"legacy flat multipliers", `{"host_frame_generation":false,"host_frame_generation_backend":"dlss","host_frame_generation_multipliers":[2,4,6]}`, false},
+		{"probe pending", `{"host_frame_generation":true,"host_frame_generation_backend":"dlss","host_frame_generation_multiplier":6,"host_frame_generation_pending":true,"host_frame_generation_multipliers_by_backend":{}}`, true},
+		{"explicit empty map", `{"host_frame_generation":false,"host_frame_generation_multipliers_by_backend":{}}`, true},
+		{"per-provider map", `{"host_frame_generation":true,"host_frame_generation_multipliers_by_backend":{"dlss":[2,4,6],"fsr":[2]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg emu.InstanceConfig
+			if err := json.Unmarshal([]byte(tc.input), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got, want map[string]json.RawMessage
+			if err := json.Unmarshal(wire, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.input), &want); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"host_frame_generation", "host_frame_generation_pending", "host_frame_generation_multipliers_by_backend"} {
+				if string(got[key]) != string(want[key]) {
+					t.Fatalf("%s: got %s, want %s", key, got[key], want[key])
+				}
+			}
+			if tc.name == "probe pending" && (string(got["host_frame_generation_backend"]) != `"dlss"` || string(got["host_frame_generation_multiplier"]) != "6") {
+				t.Fatalf("saved provider/multiplier changed: %s", wire)
+			}
+			if _, ok := got["host_frame_generation_multipliers_by_backend"]; ok != tc.present {
+				t.Fatalf("per-provider map presence = %v, want %v", ok, tc.present)
+			}
+		})
 	}
 }

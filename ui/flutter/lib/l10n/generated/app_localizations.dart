@@ -4474,6 +4474,60 @@ abstract class AppLocalizations {
   /// **'Setup complete. Shutting down the emulator'**
   String get stageShutdown;
 
+  /// No description provided for @hostFrameGeneration.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame generation'**
+  String get hostFrameGeneration;
+
+  /// No description provided for @hostFrameGenerationOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get hostFrameGenerationOff;
+
+  /// No description provided for @hostFrameGenerationFsr.
+  ///
+  /// In en, this message translates to:
+  /// **'AMD FSR'**
+  String get hostFrameGenerationFsr;
+
+  /// No description provided for @hostFrameGenerationXess.
+  ///
+  /// In en, this message translates to:
+  /// **'Intel XeSS'**
+  String get hostFrameGenerationXess;
+
+  /// No description provided for @hostFrameGenerationDlss.
+  ///
+  /// In en, this message translates to:
+  /// **'NVIDIA DLSS'**
+  String get hostFrameGenerationDlss;
+
+  /// No description provided for @hostSuperResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Super resolution'**
+  String get hostSuperResolution;
+
+  /// No description provided for @hostSuperResolutionOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get hostSuperResolutionOff;
+
+  /// No description provided for @hostFrameGenerationMultiplier.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame generation multiplier'**
+  String get hostFrameGenerationMultiplier;
+
+  /// No description provided for @hostFrameGenerationMultiplierValue.
+  ///
+  /// In en, this message translates to:
+  /// **'×{multiplier}'**
+  String hostFrameGenerationMultiplierValue(int multiplier);
+
   /// No description provided for @showWindowFps.
   ///
   /// In en, this message translates to:

@@ -2352,6 +2352,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stageShutdown => '初始化完成，正在关闭模拟器';
 
   @override
+  String get hostFrameGeneration => '帧生成';
+
+  @override
+  String get hostFrameGenerationOff => '关闭';
+
+  @override
+  String get hostFrameGenerationFsr => 'AMD FSR';
+
+  @override
+  String get hostFrameGenerationXess => 'Intel XeSS';
+
+  @override
+  String get hostFrameGenerationDlss => 'NVIDIA DLSS';
+
+  @override
+  String get hostSuperResolution => '超分辨率';
+
+  @override
+  String get hostSuperResolutionOff => '关闭';
+
+  @override
+  String get hostFrameGenerationMultiplier => '帧生成倍率';
+
+  @override
+  String hostFrameGenerationMultiplierValue(int multiplier) {
+    return '×$multiplier';
+  }
+
+  @override
   String get showWindowFps => '显示 Android 帧率';
 
   @override
