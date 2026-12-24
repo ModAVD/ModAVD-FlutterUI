@@ -647,7 +647,7 @@ void main() {
   );
 
   testWidgets(
-    'switching a batch from Next to Classic discards incompatible settings',
+    'Next-only batch hides Classic and preserves custom resource settings',
     (t) async {
       final manager = _Session()
         ..instances = []
@@ -666,24 +666,24 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('performance-custom')));
       await t.pumpAndSettle();
+      // Classic creation has been retired on Windows and is unavailable
+      // on Linux; only the advertised Next engine may be submitted here.
+      expect(find.text(shell.strings.classicAndroid14), findsNothing);
+      await typeResource(t, 'cpu', '1');
+      await typeResource(t, 'ram', '1536');
       await selectFps(t, 500);
-      final classic = find.text(shell.strings.classicAndroid14);
-      await t.ensureVisible(classic);
-      await t.tap(classic);
+      expect(manager.api.writes, isEmpty);
+      final submit = find.byKey(const ValueKey('create-batch-submit'));
+      await t.ensureVisible(submit);
+      await t.tap(submit);
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('performance-custom')));
-      await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('performance-ram-input')), findsNothing);
-      expect(find.byKey(const ValueKey('performance-fps-input')), findsNothing);
-      expect(find.text('60 FPS'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('create-batch-submit')));
-      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$1, 'POST');
       expect(manager.api.writes.single.$2, {
         'count': 2,
-        'engine': 'classic',
-        'cpu': 6,
-        'memory_mb': 6144,
-        'fps': 60,
+        'engine': 'next',
+        'cpu': 1,
+        'memory_mb': 1536,
+        'fps': 500,
       });
       await operation;
       await t.pumpWidget(const SizedBox.shrink());

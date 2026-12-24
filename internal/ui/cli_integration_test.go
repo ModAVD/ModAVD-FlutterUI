@@ -556,8 +556,8 @@ func TestCLIBackendRealCLIIntegration(t *testing.T) {
 			if err != nil || got.Enabled || got.Server != "" || len(got.Apps) != 0 {
 				t.Fatalf("unsupported proxy changed saved state: (%+v, %v)", got, err)
 			}
-			if _, err := b.SetAppProxy(ctx, 0, appproxy.Change{}); errs.CodeOf(err) != errs.Unsupported {
-				t.Fatalf("SetAppProxy(0, empty) on stock Linux err = %v, want unsupported", err)
+			if _, err := b.SetAppProxy(ctx, 0, appproxy.Change{}); errs.CodeOf(err) != errs.Usage {
+				t.Fatalf("SetAppProxy(0, empty) err = %v, want usage", err)
 			}
 			return
 		}
