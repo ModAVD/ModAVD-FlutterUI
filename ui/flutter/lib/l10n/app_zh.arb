@@ -760,5 +760,12 @@
   "stageShutdown": "初始化完成，正在关闭模拟器",
   "showWindowFps": "显示 Android 帧率",
   "showWindowFpsLinuxHint": "在窗口左上角显示 Android 画面流的帧率。支持实时切换的 Linux 窗口会在保存后更新。",
-  "showWindowFpsHint": "在模拟器窗口左上角显示安卓画面的实际帧率，下次打开窗口时生效。"
+  "showWindowFpsHint": "在模拟器窗口左上角显示安卓画面的实际帧率，下次打开窗口时生效。",
+  "hostGpu": "宿主机显卡",
+  "hostGpuHint": "按实例选择宿主机物理显卡；下次启动生效，不会热切换。",
+  "hostGpuLoading": "正在读取宿主机显卡…",
+  "hostGpuNone": "未检测到可用的宿主机物理显卡。",
+  "hostGpuProbeFailed": "无法读取宿主机显卡：{warning}",
+  "hostGpuLoadFailed": "暂时无法读取宿主机显卡列表。",
+  "hostGpuSavedUnavailable": "已保存的显卡（当前不可用）"
 }

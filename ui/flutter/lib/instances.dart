@@ -777,7 +777,10 @@ extension InstancePage on ShellState {
         ? c['show_window_fps'] as bool
         : null;
     var windowFps = initialWindowFps;
+    final initialHostGpu = normalizeHostGpu(c);
+    var hostGpu = initialHostGpu;
     final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
+    unawaited(m.ensureHostGpus(revalidate: true));
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
       [
@@ -875,66 +878,86 @@ extension InstancePage on ShellState {
           ),
         ],
       ],
-      performance: (update) => PerformancePicker(
-        mode: selectedMode,
-        selected: tuned,
-        limits: limits,
-        fpsInvalid: fpsInvalid && !repairFps,
-        onMode: (value) => update(() {
-          selectedMode = value;
-          if (value == PerformanceMode.recommended) tuned = recommended;
-          if (value == PerformanceMode.light) tuned = light;
-          if (fpsInvalid && value != PerformanceMode.custom) {
-            repairFps = true;
-          }
-        }),
-        onFpsSelected: () => repairFps = fpsInvalid,
-        onTune: (value) => update(() => tuned = value),
-        layerReadout: item['engine'] != 'next' || item['booted'] != true
-            ? null
-            : LayerReadout(
-                key: ObjectKey(target),
-                read: () async {
-                  bool sameInstance() =>
-                      mounted &&
-                      m.live &&
-                      !m.expired &&
-                      chosen == index &&
-                      target.matches(
-                        m.sessionKey,
-                        m.instances
-                            .where((row) => row['index'] == index)
-                            .firstOrNull,
-                        sameProcess: true,
-                      );
-                  if (!sameInstance()) throw Problem(strings.instanceChanged);
-                  final data = await runZoned(
-                    () => backend.get('$route/layer-fps'),
-                    zoneValues: {
-                      Backend.pageReadCancellation: _paneAbort.future,
-                    },
-                  );
-                  if (!sameInstance()) throw Problem(strings.instanceChanged);
-                  return data;
-                },
-              ),
-        windowFps: windowFps,
-        onWindowFps: (value) => update(() => windowFps = value),
-        smartMemory: smartMemory,
-        onSmartMemory: (value) => update(() => smartMemory = value),
-        advanced: device == null
-            ? null
-            : (row) => DeviceOptionsPanel(
-                key: ObjectKey(target),
-                read: () => runZoned(
-                  () => backend.get('$route/device-options'),
-                  zoneValues: {Backend.pageReadCancellation: _paneAbort.future},
+      performance: (update) {
+        final showHostGpu = m.hostGpuVisible;
+        return PerformancePicker(
+          mode: selectedMode,
+          selected: tuned,
+          limits: limits,
+          fpsInvalid: fpsInvalid && !repairFps,
+          onMode: (value) => update(() {
+            selectedMode = value;
+            if (value == PerformanceMode.recommended) tuned = recommended;
+            if (value == PerformanceMode.light) tuned = light;
+            if (fpsInvalid && value != PerformanceMode.custom) {
+              repairFps = true;
+            }
+          }),
+          onFpsSelected: () => repairFps = fpsInvalid,
+          onTune: (value) => update(() => tuned = value),
+          layerReadout: item['engine'] != 'next' || item['booted'] != true
+              ? null
+              : LayerReadout(
+                  key: ObjectKey(target),
+                  read: () async {
+                    bool sameInstance() =>
+                        mounted &&
+                        m.live &&
+                        !m.expired &&
+                        chosen == index &&
+                        target.matches(
+                          m.sessionKey,
+                          m.instances
+                              .where((row) => row['index'] == index)
+                              .firstOrNull,
+                          sameProcess: true,
+                        );
+                    if (!sameInstance()) throw Problem(strings.instanceChanged);
+                    final data = await runZoned(
+                      () => backend.get('$route/layer-fps'),
+                      zoneValues: {
+                        Backend.pageReadCancellation: _paneAbort.future,
+                      },
+                    );
+                    if (!sameInstance()) throw Problem(strings.instanceChanged);
+                    return data;
+                  },
                 ),
-                draft: device,
-                update: update,
-                row: row,
-              ),
-      ),
+          windowFps: windowFps,
+          onWindowFps: (value) => update(() => windowFps = value),
+          smartMemory: smartMemory,
+          onSmartMemory: (value) => update(() => smartMemory = value),
+          advanced: device == null && !showHostGpu
+              ? null
+              : (row) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (device != null)
+                      DeviceOptionsPanel(
+                        key: ObjectKey(target),
+                        read: () => runZoned(
+                          () => backend.get('$route/device-options'),
+                          zoneValues: {
+                            Backend.pageReadCancellation: _paneAbort.future,
+                          },
+                        ),
+                        draft: device,
+                        update: update,
+                        row: row,
+                      ),
+                    if (showHostGpu)
+                      HostGpuSetting(
+                        row: row,
+                        manager: m,
+                        selected: hostGpu,
+                        onChanged: (value) => update(() => hostGpu = value),
+                        onRetry: () =>
+                            unawaited(m.ensureHostGpus(revalidate: true)),
+                      ),
+                  ],
+                ),
+        );
+      },
       performanceChanges: () => {
         ...?device?.changes,
         if (tuned.cpu != original.cpu) 'cpu': tuned.cpu,
@@ -944,6 +967,7 @@ extension InstancePage on ShellState {
           'show_window_fps': windowFps,
         if (smartMemory != null && smartMemory != initialSmartMemory)
           'smart_memory_optimization': smartMemory,
+        if (hostGpu != initialHostGpu) 'host_gpu': hostGpu,
       },
       wide: true,
       changes: true,

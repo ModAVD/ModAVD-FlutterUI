@@ -1395,5 +1395,19 @@
   "stageShutdown": "Setup complete. Shutting down the emulator",
   "showWindowFps": "Show Android FPS",
   "showWindowFpsLinuxHint": "The top-left counter measures the Android display stream. Compatible Linux windows update as soon as you save.",
-  "showWindowFpsHint": "Shows the actual Android frame rate in the top-left corner of the emulator window. Takes effect the next time the window opens."
+  "showWindowFpsHint": "Shows the actual Android frame rate in the top-left corner of the emulator window. Takes effect the next time the window opens.",
+  "hostGpu": "Host GPU",
+  "hostGpuHint": "Choose the physical host GPU for this instance. Applies only on the next boot; it does not switch live.",
+  "hostGpuLoading": "Loading host GPUs…",
+  "hostGpuNone": "No physical host GPUs are available.",
+  "hostGpuProbeFailed": "Could not read host GPUs: {warning}",
+  "@hostGpuProbeFailed": {
+    "placeholders": {
+      "warning": {
+        "type": "String"
+      }
+    }
+  },
+  "hostGpuLoadFailed": "Could not load host GPUs.",
+  "hostGpuSavedUnavailable": "Saved GPU (currently unavailable)"
 }

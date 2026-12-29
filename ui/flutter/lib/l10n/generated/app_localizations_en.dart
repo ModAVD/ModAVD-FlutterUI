@@ -2657,4 +2657,28 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get showWindowFpsHint =>
       'Shows the actual Android frame rate in the top-left corner of the emulator window. Takes effect the next time the window opens.';
+
+  @override
+  String get hostGpu => 'Host GPU';
+
+  @override
+  String get hostGpuHint =>
+      'Choose the physical host GPU for this instance. Applies only on the next boot; it does not switch live.';
+
+  @override
+  String get hostGpuLoading => 'Loading host GPUs…';
+
+  @override
+  String get hostGpuNone => 'No physical host GPUs are available.';
+
+  @override
+  String hostGpuProbeFailed(String warning) {
+    return 'Could not read host GPUs: $warning';
+  }
+
+  @override
+  String get hostGpuLoadFailed => 'Could not load host GPUs.';
+
+  @override
+  String get hostGpuSavedUnavailable => 'Saved GPU (currently unavailable)';
 }
