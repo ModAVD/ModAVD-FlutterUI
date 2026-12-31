@@ -43,8 +43,12 @@ const UiPreferences emptyUiPreferences = (
 );
 
 class Manager extends ChangeNotifier implements GallerySource {
+  // The macOS runner stays in the Dock with its window closed. Its only SSE
+  // client must outlive the Manager's idle timeout. Suspend rendering as usual.
+  final bool keepFeedWhileHidden;
   void notifyChanged() => notifyListeners();
   Manager({
+    this.keepFeedWhileHidden = false,
     ManagerLaunch launch = const ManagerLaunch(),
     Backend Function(Session)? openBackend,
     Future<Session?> Function(String root)? reopenSession,
@@ -57,7 +61,7 @@ class Manager extends ChangeNotifier implements GallerySource {
        _reconnectPollInterval =
            reconnectPollInterval ?? const Duration(seconds: 2);
 
-  Manager.forLaunch(this.entry)
+  Manager.forLaunch(this.entry, {this.keepFeedWhileHidden = false})
     : _openBackend = Backend.new,
       _reopenSession = Session.findForRoot,
       _reconnectTimeout = const Duration(minutes: 3),
@@ -66,6 +70,7 @@ class Manager extends ChangeNotifier implements GallerySource {
   @visibleForTesting
   Manager.withTransport(
     this._openBackend, {
+    this.keepFeedWhileHidden = false,
     Future<Session?> Function(String root)? reopenSession,
     Duration? reconnectTimeout,
     Duration? reconnectPollInterval,
@@ -102,6 +107,13 @@ class Manager extends ChangeNotifier implements GallerySource {
 
   // On macOS the Manager advertises this only for a configured NextDisplay.
   bool get gameSessions => info['game_sessions'] == true;
+
+  // A normal start and a game session are different API capabilities.
+  // Older macOS Managers advertised only game_sessions.
+  bool canStartWindow(Json row) =>
+      (info['window_start'] ?? gameSessions) == true &&
+      obj(row['engine_caps'])['window_show'] != false;
+  bool canStartGame(Json row) => gameSessions && canStartWindow(row);
 
   // Older Managers only advertise game_sessions. Respect per-instance
   // restrictions when the Manager also supplies them.
@@ -327,7 +339,7 @@ class Manager extends ChangeNotifier implements GallerySource {
   void _syncFeed() {
     final backend = _api;
     if (backend == null || connecting || expired) return;
-    if (_viewSuspended && pending == 0) {
+    if (_viewSuspended && !keepFeedWhileHidden && pending == 0) {
       if (_abortFeed != null) _stopFeed();
       live = false;
     } else if (_abortFeed == null) {
@@ -498,7 +510,9 @@ class Manager extends ChangeNotifier implements GallerySource {
       listSnapshot = list;
       instances = initialInstances;
       jobs = JobLedger.merge([], initialJobs, JobSource.snapshot);
-      if (!_viewSuspended || pending != 0) _startFeed(b, epoch);
+      if (!_viewSuspended || keepFeedWhileHidden || pending != 0) {
+        _startFeed(b, epoch);
+      }
     } catch (e) {
       b?.close();
       if (epoch == _epoch) issue = e;

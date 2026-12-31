@@ -64,14 +64,8 @@ extension NextTools on ShellState {
 
     return [
       commands([
-        if (offline && m.canShowWindow(x))
-          button(
-            strings.nextMacNewWindow,
-            () => invoke((a) async {
-              await a.start();
-              await a.window();
-            }),
-          ),
+        if (offline && m.canStartWindow(x))
+          button(strings.nextMacHeadless, powerAction(x, headless: true)),
         if (!offline && m.gameSessions) ...[
           if (m.canShowWindow(x))
             button(
@@ -140,6 +134,8 @@ extension NextTools on ShellState {
         'created': row['created_at'],
         'serial': row['serial'],
         'address': row['adb_address'],
+        if (m.info['modavd_extras'] case final Map extras)
+          'modavd_extras': extras,
         for (final field in [
           'port_base',
           'adb_server_port',
@@ -173,6 +169,12 @@ extension NextTools on ShellState {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (pair?['extras'] case final String config) ...[
+                Text(strings.nextMacMaaExtras),
+                gap8,
+                SelectableText(config),
+                gap12,
+              ],
               Text(strings.nextMacMaaHelp),
               gap12,
               SelectableText(adb),
@@ -267,7 +269,7 @@ extension NextTools on ShellState {
       final device = (root: root, index: index, created: created);
       final games = entries.where((s) => s.device.index == index);
 
-      void play([GameShortcut? shortcut]) {
+      void startGame([GameShortcut? shortcut]) {
         unawaited(
           run(() async {
             final action = NextActions(m, x, strings, _paneAbort);
@@ -276,7 +278,7 @@ extension NextTools on ShellState {
                     context: context,
                     builder: (_) => GamePicker(
                       item: x,
-                      windows: m.canShowWindow(x),
+                      windows: m.canStartGame(x),
                       newPackage:
                           m.info['install_new_package'] == true &&
                           created.isNotEmpty,
@@ -285,13 +287,13 @@ extension NextTools on ShellState {
                 : GameRequest.existing(
                     shortcut.target,
                     shortcut.label,
-                    window: shortcut.window && m.canShowWindow(x),
+                    window: shortcut.window && m.canStartGame(x),
                   );
             if (request == null || !action.current) return;
             if (await _rootId() != device.root) {
               throw Problem(strings.nextMacUnavailable);
             }
-            final launched = await action.play(
+            final launched = await action.startGame(
               request,
               confirmInstall: (file) => confirm(
                 strings.installOn(strings.instanceLabel(x)),
@@ -327,7 +329,7 @@ extension NextTools on ShellState {
                 : strings.nextMacSessionHint,
             action: button(
               strings.nextMacAddGame,
-              available ? () => play() : null,
+              available ? () => startGame() : null,
               primary: true,
             ),
           ),
@@ -342,7 +344,7 @@ extension NextTools on ShellState {
                 if (shortcut.belongsTo(device))
                   button(
                     strings.start,
-                    available ? () => play(shortcut) : null,
+                    available ? () => startGame(shortcut) : null,
                   ),
                 button(
                   strings.nextMacRemoveGame,

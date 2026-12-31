@@ -191,14 +191,16 @@ jobs:
           CANARY_VERSION: ${{ needs.version.outputs.canary_version }}
         run: |
           (cd ui/flutter && flutter --no-version-check precache --macos && flutter --no-version-check pub get --enforce-lockfile)
-          python3 -B -I scripts/macos/build.py --offline --output out/macos-arm64 --version "$CANARY_VERSION"
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent out/macos-arm64/ModAVD.app "dist/ModAVD-FlutterUI-${CANARY_VERSION}-macos-arm64.zip"
+          python3 -m venv "$RUNNER_TEMP/dmg"
+          "$RUNNER_TEMP/dmg/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/macos/dmg-requirements.txt
+          "$RUNNER_TEMP/dmg/bin/python" -B -I scripts/macos/build.py --offline --release-assets --output dist --version "$CANARY_VERSION"
           ls -lh dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: canary-macos-arm64
-          path: dist/*.zip
+          path: |
+            dist/*.dmg
+            dist/*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -238,7 +240,7 @@ jobs:
           set -euo pipefail
           TAG="canary"
           if [[ "$MACOS_RESULT" == "success" ]]; then
-            MACOS_LINE="- macOS Apple Silicon：\`ModAVD-FlutterUI-${VER}-macos-arm64.zip\`（\`ModAVD.app\`）"
+            MACOS_LINE="- macOS Apple Silicon 提供 \`ModAVD-FlutterUI-${VER}-macos-arm64.dmg\` 和 \`ModAVD-FlutterUI-${VER}-macos-arm64.zip\`（临时签名，未公证，需另备工作区）"
           else
             MACOS_LINE="- macOS Apple Silicon：本次构建状态为 \`${MACOS_RESULT}\`，未包含在本次产物中（不阻挡 Windows / Linux 发布）"
           fi

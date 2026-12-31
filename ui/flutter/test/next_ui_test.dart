@@ -80,8 +80,13 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final calls = <String>[];
+      var folderCalls = 0;
       messenger.setMockMethodCallHandler(nextBridge, (call) async {
         calls.add(call.method);
+        if (call.method == 'choosePlayCoverFolder') {
+          expect(call.arguments, isNull);
+          return ++folderCalls == 1 ? null : [PlayCoverGame.arknights.bundle];
+        }
         if (call.method != 'playCover') {
           throw PlatformException(code: 'unexpected');
         }
@@ -115,10 +120,27 @@ void main() {
       expect(find.text('com.shenlan.m.reverse1999'), findsOneWidget);
       expect(submitAction(), isNull);
       expect(t.widget<Checkbox>(consent).checked, isFalse);
+      expect(calls, ['playCover']);
+      await t.tap(consent);
+      await t.pumpAndSettle();
+      final browse = find.byKey(const ValueKey('playcover-folder'));
+      await t.tap(browse);
+      await t.pumpAndSettle();
+      expect(t.widget<Checkbox>(consent).checked, isTrue);
+      expect(find.text('com.shenlan.m.reverse1999'), findsOneWidget);
+      await t.tap(browse);
+      await t.pumpAndSettle();
+      expect(find.text('com.hypergryph.arknights'), findsOneWidget);
+      expect(t.widget<Checkbox>(consent).checked, isFalse);
+      expect(submitAction(), isNull);
       await t.tap(find.text(shell.strings.cancel));
       await t.pumpAndSettle();
       expect(await result, isNull);
-      expect(calls, ['playCover']);
+      expect(calls, [
+        'playCover',
+        'choosePlayCoverFolder',
+        'choosePlayCoverFolder',
+      ]);
       await t.pumpWidget(const SizedBox.shrink());
       manager.dispose();
     },
@@ -253,6 +275,8 @@ void main() {
       expect(File(manager()).existsSync(), isFalse);
       for (final name in [
         '.modavd-manager.noindex/ModAVD',
+        '.modavd-manager.noindex/tools/modavd-manager',
+        '.modavd-manager.noindex/ModAVD.app/Contents/MacOS/ModAVD',
         'tools/modavd-manager',
         'ModAVD.app/Contents/MacOS/ModAVD',
         'ModAVD',

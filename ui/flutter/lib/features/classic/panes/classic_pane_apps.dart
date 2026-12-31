@@ -77,7 +77,9 @@ class _ClassicPaneAppsState extends State<ClassicPaneApps> {
     }
     setState(() => _pkgError = '');
     if (widget.svc.store.info?['game_sessions'] == true) {
-      unawaited(widget.svc.actions.play(context, _index, raw));
+      unawaited(
+        widget.svc.actions.start(context, _index, launch: raw, game: true),
+      );
     } else {
       unawaited(widget.svc.actions.openApp(context, _index, raw));
     }

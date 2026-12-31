@@ -440,9 +440,13 @@ class PerformancePicker extends StatelessWidget {
                 const SizedBox(height: 12),
                 panel(
                   row(
-                    strings.showWindowFps,
+                    Platform.isMacOS
+                        ? strings.showWindowFpsMac
+                        : strings.showWindowFps,
                     Semantics(
-                      label: strings.showWindowFps,
+                      label: Platform.isMacOS
+                          ? strings.showWindowFpsMac
+                          : strings.showWindowFps,
                       child: ToggleSwitch(
                         key: const ValueKey('show-window-fps'),
                         checked: checked,
@@ -451,6 +455,8 @@ class PerformancePicker extends StatelessWidget {
                     ),
                     hint: Platform.isLinux
                         ? strings.showWindowFpsLinuxHint
+                        : Platform.isMacOS
+                        ? strings.showWindowFpsMacHint
                         : strings.showWindowFpsHint,
                     toggle: true,
                   ),

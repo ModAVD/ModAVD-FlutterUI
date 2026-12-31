@@ -6,14 +6,19 @@ import FlutterMacOS
 final class NextBridge {
     private let queue = DispatchQueue(label: "org.modavd.flutter.files", qos: .userInitiated)
     private let channel, owner, frame: FlutterMethodChannel
+    private weak var parent: NSWindow?
 
-    init(_ view: FlutterViewController, window: NSWindow) {
+    init(_ view: FlutterViewController, window: NSWindow, language: @escaping (String) -> Void) {
+        parent = window
         let messenger = view.engine.binaryMessenger
         channel = FlutterMethodChannel(name: "modavd/next", binaryMessenger: messenger)
         owner = FlutterMethodChannel(name: "modavd/owner", binaryMessenger: messenger)
         frame = FlutterMethodChannel(name: "modavd/frame", binaryMessenger: messenger)
         frame.setMethodCallHandler { [weak window] call, reply in
             DispatchQueue.main.async { [weak window] in
+                if call.method == "setAppearance", let value = (call.arguments as? Object)?["language"] as? String {
+                    language(value)
+                }
                 reply(Self.frameResult(call, window: window, open: NSWorkspace.shared.open))
             }
         }
@@ -45,6 +50,30 @@ final class NextBridge {
     }
 
     private func handle(_ call: FlutterMethodCall, reply: @escaping FlutterResult) {
+        if call.method == "choosePlayCoverFolder" {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.parent, window.attachedSheet == nil else {
+                    reply(FlutterError(code: "failed", message: nil, details: nil))
+                    return
+                }
+                // Only the user may supply a nonstandard directory. The bridge
+                // returns recognized IDs and never retains the selected path.
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.canCreateDirectories = false
+                panel.allowsMultipleSelection = false
+                panel.resolvesAliases = false
+                panel.beginSheetModal(for: window) { result in
+                    guard result == .OK, let url = panel.url else { reply(nil); return }
+                    self.queue.async {
+                        let ids = PlayCover.discover(in: url)
+                        DispatchQueue.main.async { reply(ids) }
+                    }
+                }
+            }
+            return
+        }
         if call.method == "website" {
             guard let address = call.arguments as? String, PlayCover.websites.contains(address),
                   let url = URL(string: address), NSWorkspace.shared.open(url) else {
@@ -80,9 +109,10 @@ final class NextBridge {
         case "prepare":
             guard let args = call.arguments as? [String], args.count == 2 else { throw BridgeFailure.invalid }
             return try BundledTools.prepare(root: args[0], executable: args[1])
-        case "identity":
+        case "workspace", "identity":
             guard let path = call.arguments as? String else { throw BridgeFailure.invalid }
-            return try WorkspaceFiles.checkedRoot(path).1
+            let (root, id) = try WorkspaceFiles.workspace(path)
+            return call.method == "workspace" ? root.path : id
         case "playCover":
             let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
             return PlayCover.discover(in: home.appendingPathComponent("Library/Containers/io.playcover.PlayCover/Applications"))

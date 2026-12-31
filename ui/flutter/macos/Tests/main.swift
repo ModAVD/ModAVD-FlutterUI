@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -32,7 +33,13 @@ func checkListener() throws {
     try check(BundledTools.matchingOwner(pid: getpid(), port: port, root: root.path + "/tools",
                                          candidates: candidates) == nil, "wrong root")
     try check(try BundledTools.prepare(root: root.path, executable: executable) == ["executable": executable],
-              "official tools manager is headless")
+              "official tools manager discovers the display itself")
+    let alias = root.appendingPathComponent("alias")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+    let linked = alias.appendingPathComponent("tools/modavd-manager").path
+    try check(BundledTools.matchingOwner(pid: getpid(), port: port, root: alias.path,
+                                         candidates: [linked]) == executable, "linked workspace owner")
+    try FileManager.default.removeItem(at: alias)
     try check(managerOwner(getpid(), port, executable), "loopback owner")
     try check(!managerOwner(getpid(), port + 1, executable), "wrong port")
     try check(!managerOwner(getpid(), port, "/bin/sh"), "wrong executable")
@@ -50,6 +57,36 @@ let tools = root.appendingPathComponent("sdk/platform-tools", isDirectory: true)
 let exe = tools.appendingPathComponent("adb")
 let meta = root.appendingPathComponent("mas-avd.json")
 try fm.createDirectory(at: tools, withIntermediateDirectories: true)
+let install = folder.appendingPathComponent("Library/Application Support/ModAVD/Manager.noindex/Next")
+try fm.createDirectory(at: install.appendingPathComponent("tools"), withIntermediateDirectories: true)
+chmod(install.path, 0o700)
+let local = install.appendingPathComponent("tools/modavd-manager")
+try fm.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[0]), to: local)
+let link = root.appendingPathComponent(".modavd-manager.noindex")
+try fm.createSymbolicLink(at: link, withDestinationURL: install)
+let managerPath = link.appendingPathComponent("tools/modavd-manager").path
+try check(try BundledTools.prepare(root: root.path, executable: managerPath, home: folder.path)
+          == ["executable": local.path], "external workspace with private Manager")
+try check((try? BundledTools.prepare(root: root.path, executable: managerPath, home: root.path)) == nil,
+          "unrelated private Manager")
+chmod(install.path, 0o755)
+try check((try? BundledTools.prepare(root: root.path, executable: managerPath, home: folder.path)) == nil,
+          "public Manager install")
+try fm.removeItem(at: link)
+try check(try WorkspaceFiles(root.path).births.isEmpty && !fm.fileExists(atPath: meta.path),
+          "no metadata is required or created")
+for value in ["{}", "{\"instances\":{}}"] {
+    try Data(value.utf8).write(to: meta)
+    try check(try WorkspaceFiles(root.path).births.isEmpty, "empty inventory")
+}
+for value in ["", "[]", "{", "{\"instances\":[]}"] {
+    try Data(value.utf8).write(to: meta)
+    try check((try? WorkspaceFiles(root.path)) == nil, "invalid inventory")
+}
+try check((try? WorkspaceFiles.workspace(folder.path)) == nil, "missing SDK")
+chmod(root.path, 0o707)
+try check((try? WorkspaceFiles.workspace(root.path)) == nil, "world-writable root")
+chmod(root.path, 0o700)
 
 let script = """
 #!/bin/sh
@@ -91,14 +128,20 @@ let alias = folder.appendingPathComponent("linked")
 try fm.createSymbolicLink(at: alias, withDestinationURL: root)
 try check(try canonicalNode(alias.appendingPathComponent("sdk/platform-tools/adb")).path == exe.path,
           "linked ancestor")
-try check((try? WorkspaceFiles.checkedRoot(alias.path)) == nil, "linked final directory")
+try check(try WorkspaceFiles.workspace(alias.path).1 == binding.id, "linked workspace")
+try check((try? canonicalNode(alias, directory: true)) == nil, "other final nodes stay strict")
+let bom = Data([0xef, 0xbb, 0xbf]) + (try Data(contentsOf: meta))
+try bom.write(to: meta, options: .atomic)
+var linkedRequest = request
+linkedRequest["path"] = alias.path
+try check(try MaaBinding(WorkspaceFiles(alias.path), request: linkedRequest) == binding, "BOM via alias")
 var invalidParent = request
 invalidParent["parent"] = alias.path
 do {
     _ = try MaaExport.write(invalidParent, helper: helper)
     fatalError("invalid export parent")
 } catch BridgeFailure.export {}
-let result = try MaaExport.write(request, helper: helper)
+let result = try MaaExport.write(linkedRequest, helper: helper)
 let proxy = folder.appendingPathComponent("modavd-31149-0/adb")
 try check(result["path"] as? String == proxy.path && result["serial"] as? String == "emulator-31100", "pair")
 do {
@@ -108,6 +151,40 @@ do {
 for name in ["MaaFramework.json", "modavd-31149-0.json", "connection.json"] {
     _ = try jsonObject(readRegular(proxy.deletingLastPathComponent().appendingPathComponent(name),
                                    limit: 16384, privateFile: true))
+}
+do {
+    let parent = folder.appendingPathComponent("extras-output")
+    let writer = root.appendingPathComponent("sdk/engine-next/bin/qemu-system-aarch64")
+    let avd = root.appendingPathComponent("avd/mas_0.avd")
+    for url in [parent, writer.deletingLastPathComponent(), avd] {
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+    try fm.copyItem(at: exe, to: writer)
+    let library = try canonicalNode(URL(fileURLWithPath: CommandLine.arguments[2]))
+    var spec: Object = ["api_version": 5, "lib": library.path, "sha256": "invalid",
+                        "producer_path": writer.path]
+    var capture = linkedRequest
+    capture["parent"] = parent.path
+    capture["modavd_extras"] = spec
+    try check((try? MaaExport.write(capture, helper: helper)) == nil, "incorrect library digest")
+    try check(try fm.contentsOfDirectory(atPath: parent.path).isEmpty, "no partial export")
+    spec["sha256"] = SHA256.hash(data: try Data(contentsOf: library)).map { String(format: "%02x", $0) }.joined()
+    capture["modavd_extras"] = spec
+    let out = try MaaExport.write(capture, helper: helper)
+    let dir = parent.appendingPathComponent("modavd-31149-0")
+    let file = dir.appendingPathComponent("MaaFramework.json")
+    try check(out["extras"] as? String == file.path, "MaaFramework export")
+    let adb = try jsonObject(readRegular(file, limit: 16384, privateFile: true))["adb"] as? Object
+    let options = ((adb?["config"] as? Object)?["extras"] as? Object)?["modavd"] as? Object
+    let profile = dir.appendingPathComponent("extras/next.conf")
+    try check(options?["address"] as? String == "modavd-next:" + profile.path &&
+              options?["console_port"] as? Int == 31100 && adb?["screencap_methods"] as? Int == 64 &&
+              adb?["input_methods"] as? Int == 8, "explicit Next binding")
+    let lines = try readRegular(profile, limit: 4096, privateFile: true)
+    try check(String(decoding: lines, as: UTF8.self).components(separatedBy: "\n") ==
+              ["modavd-next-v1", "31100", "0", identity(try attributes(avd, directory: true)),
+               root.path, writer.path, ""], "private profile contains no token")
+    try BundledTools.verifyExtras(dir.appendingPathComponent("extras/libmodavd_extras.dylib"))
 }
 func run(_ args: [String], _ expected: String?) throws {
     let process = Process(), pipe = Pipe()

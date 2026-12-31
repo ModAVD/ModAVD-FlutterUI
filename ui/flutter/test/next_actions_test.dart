@@ -36,6 +36,7 @@ class _Device {
   final page = Completer<void>();
   final strings = AppLocalizationsEn();
   final writes = <String>[];
+  final starts = <Json>[];
   final ready = Completer<void>();
   final uploaded = Completer<void>();
   late final HttpServer server;
@@ -45,7 +46,7 @@ class _Device {
   bool installed = false, cached = false, hold = false;
   String? refused;
   String launchTarget = source.package;
-  bool missing = false;
+  bool missing = false, interrupted = false, omitApp = false;
   Json? job;
   int checks = 0;
   NextActions get action => NextActions(manager, row, strings, page);
@@ -93,6 +94,7 @@ class _Device {
           'root': {'root': root},
           'install_new_package': true,
           'game_sessions': true,
+          'window_start': true,
         });
       case '/api/theme':
       case '/api/locale':
@@ -130,7 +132,7 @@ class _Device {
       case '$route/install-new/com.shenlan.m.reverse1999':
         final boot = path.endsWith('/start');
         if (boot) {
-          expect(jsonDecode(body), {'headless': true});
+          starts.add(jsonDecode(body) as Json);
           row = instance();
         } else {
           expect(req.headers.contentType!.mimeType, 'multipart/form-data');
@@ -153,6 +155,12 @@ class _Device {
         job = {
           ...receipt,
           'state': refused == null ? 'done' : 'failed',
+          if (boot && starts.last['launch'] != null)
+            'result': {
+              if (!omitApp) 'app': {'ok': !missing},
+              if (starts.last['game'] == true)
+                'game': {'interrupted': interrupted},
+            },
           if (refused != null)
             'error': {
               'details': {'reason': refused},
@@ -209,7 +217,7 @@ void main() {
     () async {
       device.row = instance(online: false);
       expect(
-        await device.action.play(
+        await device.action.startGame(
           request,
           confirmInstall: (path) async {
             expect(path, file.path);
@@ -220,10 +228,106 @@ void main() {
         isTrue,
       );
       expect(device.checks, 2);
+      expect(device.starts, [
+        {'headless': true},
+      ]);
       expect(device.writes, [
         'POST $route/start',
         'POST $route/install-new/${source.package}',
         'POST $route/launch',
+      ]);
+    },
+  );
+
+  for (final online in [false, true]) {
+    test('windowed shortcut uses one start job (online: $online)', () async {
+      const target = 'com.android.settings/.Settings';
+      device.row = instance(online: online);
+      final choice = GameRequest.existing(target, 'Saved', window: true);
+      expect(
+        await device.action.startGame(choice, confirmInstall: yes),
+        isTrue,
+      );
+      expect(device.checks, 0);
+      expect(device.writes, ['POST $route/start']);
+      expect(device.starts, [
+        {'launch': target, 'game': true},
+      ]);
+    });
+  }
+
+  for (final window in [true, false]) {
+    test(
+      'offline headless shortcut launches in the same job ($window)',
+      () async {
+        device.row = instance(online: false);
+        device.manager.info['window_start'] = !window;
+        final choice = GameRequest.existing(
+          source.package,
+          'Saved',
+          window: window,
+        );
+        expect(
+          await device.action.startGame(choice, confirmInstall: yes),
+          isTrue,
+        );
+        expect(device.writes, ['POST $route/start']);
+        expect(device.starts, [
+          {'launch': source.package, 'headless': true},
+        ]);
+      },
+    );
+  }
+
+  for (final failure in ['interrupted', 'missing', 'omitApp']) {
+    test('a completed boot with $failure is not a successful launch', () async {
+      device.interrupted = failure == 'interrupted';
+      device.missing = failure == 'missing';
+      device.omitApp = failure == 'omitApp';
+      final choice = GameRequest.existing(
+        source.package,
+        'Saved',
+        window: true,
+      );
+      await expectLater(
+        device.action.startGame(choice, confirmInstall: yes),
+        throwsA(isA<Problem>()),
+      );
+      expect(device.writes, ['POST $route/start']);
+    });
+  }
+
+  test(
+    'windowed first install waits for confirmation and package verification',
+    () async {
+      device.row = instance(online: false);
+      final choice = GameRequest.separate(
+        source,
+        'Separate',
+        consent: true,
+        window: true,
+        apk: file.path,
+      );
+      expect(
+        await device.action.startGame(
+          choice,
+          confirmInstall: (path) async {
+            expect(device.writes, ['POST $route/start']);
+            expect(device.checks, 1);
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(device.writes, [
+        'POST $route/start',
+        'POST $route/install-new/${source.package}',
+        'POST $route/start',
+      ]);
+      expect(device.checks, 2);
+      expect(device.starts, [
+        {'headless': true},
+        {'launch': source.package, 'game': true},
       ]);
     },
   );
@@ -240,7 +344,7 @@ void main() {
         device.cached = true;
         final choice = GameRequest.existing(target, 'Saved', window: false);
         expect(
-          await device.action.play(
+          await device.action.startGame(
             choice,
             confirmInstall: (_) async => fail('unexpected install'),
           ),
@@ -257,7 +361,7 @@ void main() {
     () async {
       device.missing = true;
       await expectLater(
-        device.action.play(
+        device.action.startGame(
           GameRequest.existing(source.package, 'Missing', window: false),
           confirmInstall: yes,
         ),
@@ -283,7 +387,7 @@ void main() {
       await expectLater(action.window(detach: true), throwsA(isA<Problem>()));
       await expectLater(action.window(hide: true), throwsA(isA<Problem>()));
       expect(
-        await action.play(
+        await action.startGame(
           GameRequest.existing(source.package, 'Saved', window: true),
           confirmInstall: yes,
         ),
@@ -298,7 +402,7 @@ void main() {
     () async {
       device.installed = true;
       await file.delete();
-      await device.action.play(
+      await device.action.startGame(
         request,
         confirmInstall: (_) async => fail('unexpected install'),
       );
@@ -310,24 +414,27 @@ void main() {
     'cancel, stale package cache, missing capability or a missing birth never fall back to regular install',
     () async {
       expect(
-        await device.action.play(request, confirmInstall: (_) async => false),
+        await device.action.startGame(
+          request,
+          confirmInstall: (_) async => false,
+        ),
         isFalse,
       );
       device.cached = true;
       await expectLater(
-        device.action.play(request, confirmInstall: yes),
+        device.action.startGame(request, confirmInstall: yes),
         throwsA(isA<Problem>()),
       );
       device.cached = false;
       device.manager.info.remove('install_new_package');
       await expectLater(
-        device.action.play(request, confirmInstall: yes),
+        device.action.startGame(request, confirmInstall: yes),
         throwsA(isA<Problem>()),
       );
       device.manager.info['install_new_package'] = true;
       device.row.remove('created_at');
       await expectLater(
-        device.action.play(request, confirmInstall: yes),
+        device.action.startGame(request, confirmInstall: yes),
         throwsA(isA<Problem>()),
       );
       expect(device.writes, isEmpty);
@@ -339,7 +446,7 @@ void main() {
       'a confirmed APK cannot turn into a ${link ? 'link' : 'different file'}',
       () async {
         await expectLater(
-          device.action.play(
+          device.action.startGame(
             request,
             confirmInstall: (_) async {
               if (link) {
@@ -378,7 +485,7 @@ void main() {
       'a change to $change while confirming cannot redirect the APK',
       () async {
         await expectLater(
-          device.action.play(
+          device.action.startGame(
             request,
             confirmInstall: (_) async {
               switch (change) {
@@ -409,7 +516,7 @@ void main() {
     test('a $reason event cannot lead to a launch or second upload', () async {
       device.refused = reason;
       await expectLater(
-        device.action.play(request, confirmInstall: yes),
+        device.action.startGame(request, confirmInstall: yes),
         throwsA(
           isA<Problem>().having(
             (p) => p.message,
@@ -429,7 +536,7 @@ void main() {
     () async {
       device.hold = true;
       final result = expectLater(
-        device.action.play(request, confirmInstall: yes),
+        device.action.startGame(request, confirmInstall: yes),
         throwsA(isA<Problem>()),
       );
       await device.uploaded.future;
@@ -447,7 +554,7 @@ void main() {
     await expectLater(next.window(), throwsA(isA<Problem>()));
     await expectLater(next.window(detach: true), throwsA(isA<Problem>()));
     expect(
-      await next.play(
+      await next.startGame(
         GameRequest.existing(source.package, 'Saved', window: true),
         confirmInstall: yes,
       ),

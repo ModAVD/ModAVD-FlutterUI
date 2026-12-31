@@ -7,14 +7,16 @@
 需要 Apple Silicon、macOS 13 或更高版本、已准备的 [Next 工作区](https://github.com/ModAVD/ModAVD/tree/main/ports/macos) 和独立的 [ModAVDManager](https://github.com/ModAVD/ModAVDManager)。本机 DMG 提供 FlutterUI 与 Maa 适配器。Manager、NextDisplay、SDK、系统镜像、游戏和实例数据留在镜像外。
 
 1. 将镜像中的 `ModAVD.app` 拖到“应用程序”。若工作区自带同名的 Manager 应用，请保留它。
-2. 启动 FlutterUI，按 ⌘O 选择自己信任的工作区根目录。确认路径下有 `sdk`、`mas-avd.json` 和可用的 HTTP Manager 后，点击 **启动并连接**。也可给 FlutterUI 可执行文件传 `--root "$WORKSPACE"` 直接连接。
-3. ⌘R 刷新列表，⌘N 新建实例。在概览中选择无头启动，或在已配置 NextDisplay 的环境中选择 **启动并打开窗口**。隐藏保留当前显示会话，分离关闭显示会话。两者均保留运行中的 Android。要停止实例，请在管理器中关机。
+2. 启动 FlutterUI，按 ⌘O 选择自己信任的工作区根目录。工作区应由你拥有并可读写，不允许所有用户写入。可选择指向它的符号链接。确认目录中有 `sdk` 和已签名的 HTTP Manager 后，点击 **启动并连接**。也可给 FlutterUI 可执行文件传 `--root "$WORKSPACE"` 直接连接。
+3. ⌘R 刷新列表，⌘N 新建实例。概览的主按钮按 Manager 的 `window_start` 决定是否开窗。支持开窗时也可单独选择 **无头启动**。隐藏保留当前显示会话，分离关闭显示会话。两者均保留运行中的 Android。要停止实例，请在管理器中关机。
 
 原生标题栏会随应用切换深浅色。下载 FlutterUI 和官方安装包时，系统浏览器会分别打开 [FlutterUI 发布页](https://github.com/ModAVD/ModAVD-FlutterUI/releases) 和 [ModAVD 发布页](https://github.com/ModAVD/ModAVD/releases)。
 
 前端按顺序查找根目录下的 `ModAVD`、`ModAVD.app/Contents/MacOS/ModAVD`、`tools/modavd-manager` 和下文的本机配对入口。`tools/modavd` 只提供 CLI，无法提供所需的 HTTP 服务。启动参数为 `--root <目录> --no-window`。前端从 `~/Library/Application Support/ModAVD/ui-*.json` 发现已运行的服务，逐一核对候选程序，后续请求只认实际持有监听端口的那个程序。
 
-**官方组件布局暂时只能无头启动。** FlutterUI 启动工作区内的 `ModAVD.app` 或 `tools/modavd-manager` 时不会传入 NextDisplay 配对。窗口协议 v1 使用签名角色 `org.modavd.cli`，本机配对步骤见下文。仅当 `GET /api/info` 返回 `game_sessions: true` 时，才提供窗口操作和游戏开窗选项。缺少此能力时，已保存的游戏仍可无头启动。
+使用支持三个控制入口的新版 Manager 和 NextDisplay 时，`NextDisplay.app` 与 Manager 的 `ModAVD.app`、`tools/` 并列。相同团队 Developer ID 签名的安装可自动开窗。临时签名安装需按 [NextDisplay 说明](https://github.com/ModAVD/ModAVD/blob/main/ports/macos/next-display/README.md)核实来源并显式登记签名。若数据放在外置盘，可将程序装到内置盘 `~/Library/Application Support/ModAVD/Manager.noindex/Next`（0700），工作区只需放置指向该目录的 `.modavd-manager.noindex` 目录链接和 SDK。此布局不需要 `--local-peer`。开窗与游戏启动能力由 Manager 的 `GET /api/info` 决定。未配套的旧版本仍可无头运行。
+
+Release、Canary 和 macOS 检查任务从同一份应用生成 DMG 和 ZIP，挂载 DMG 并解压 ZIP，分别校验签名和内容。发布时校验值收录在 `SHA256SUMS.txt`。两种包均为临时签名，未经 Apple 公证。
 
 三个平台共用 `Backend`、`Manager` 和 `Shell`。客户端校验监听进程、根目录和 `GET /api/info` 的 `api_version == 1`，订阅 SSE 任务事件并通过二进制接口读取截图。重连不会重放写请求。显示和分离分别遵循 `engine_caps.window_show` 和 `window_detach`。旧版缺少对应字段时沿用 `game_sessions`。隐藏窗口需要 `engine_caps.window_hide`。欢迎页的主题和语言、上次选择的路径及快捷方式保存到 `~/Library/Application Support/ModAVDFluent`，连接后使用工作区的共享外观设置。
 
@@ -22,9 +24,9 @@
 
 **要求免登录时，请保留并继续使用 PlayCover。** 当前三款游戏均未验证发行商支持的跨平台会话或私有存档交接。客户端不会读取登录凭据或游戏容器，也不会删除原应用。
 
-1. 在实例的 **应用** 页选择 **添加游戏**。只有打开此对话框时，才会检查 PlayCover 的 Applications 目录下直接子应用的 `Info.plist`。识别依据为 bundle ID。也可以直接填写已安装安卓应用的名称与包名，可带 `/.MainActivity` 等启动页。
+1. 在实例的 **应用** 页选择 **添加游戏**。只有打开此对话框时，才会检查 PlayCover 的 Applications 目录下直接子应用的 `Info.plist`。也可点击“选择其他 PlayCover 应用目录”指定本次扫描的位置。取消选择会保留当前游戏和授权，切换目录后需要重新确认并选择 APK。窗口只接收已识别的 bundle ID，不保存所选路径。也可以直接填写已安装安卓应用的名称与包名，可带 `/.MainActivity` 等启动页。
 2. 选中 PlayCover 游戏后，独立安卓客户端选项默认为关闭。切换游戏会清空该选择及 APK 路径。愿意单独登录时，可从发行商网站取得官方 APK 并选择本地文件。
-3. 手动填写的应用和已保存的快捷方式直接请求 Manager 启动，支持系统应用。仅从 PlayCover 添加游戏时查询安装列表。缺包时，只有 Manager 声明 `install_new_package` 且实例具有 `created_at` 才能确认首次安装。检查文件名、目标实例与包名。仅接受不超过 4 GiB 的单个 APK，拒绝符号链接、包名不符和覆盖安装。包名不能证明发布者身份。
+3. 手动填写的应用和已保存的快捷方式支持系统应用。开窗进入游戏时，前端只提交一次 `start` 任务，携带 `launch` 和 `game: true`，由 Manager 确认窗口就绪再打开应用。仅从 PlayCover 添加游戏时查询安装列表。缺包时，只有 Manager 声明 `install_new_package` 且实例具有 `created_at` 才能确认首次安装。检查文件名、目标实例与包名。仅接受不超过 4 GiB 的单个 APK，拒绝符号链接、包名不符和覆盖安装。包名不能证明发布者身份。
 4. **安装 APK** 是单独的普通安装入口，可能替换同名应用。游戏快捷方式仅在确认启动成功且具备创建标记后保存。快捷方式绑定工作区、编号和创建标记。删除或重建实例后，可到设置页移除失效快捷方式，即使列表已清空也适用。移除快捷方式不会卸载游戏。读取时跳过损坏的单条记录，下次修改时只写入有效记录。若文件整体无法解析，前端不会覆盖它。
 
 | 游戏 | PlayCover 标识 | Android 包名 |
@@ -93,7 +95,7 @@ PROGRAM="$HOME/Library/Application Support/ModAVD/Manager.noindex"
 (
   set -eu
   : "${MANAGER:?}" "${WORKSPACE:?}" "${DISPLAY_APP:?}"
-  test -f "$WORKSPACE/mas-avd.json"
+  test -d "$WORKSPACE/sdk"
   test ! -e "$WORKSPACE/.modavd-manager.noindex"
   test ! -L "$WORKSPACE/.modavd-manager.noindex"
   umask 077

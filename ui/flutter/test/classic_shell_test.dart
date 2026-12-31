@@ -490,6 +490,11 @@ void main() {
       );
 
       // Creating card shows ClassicStepsBar, step text, percent & ETA.
+      // The Manager supplies an absolute wall-clock deadline. Frame layout
+      // and thumbnail decoding can take over a second on a loaded runner.
+      final elapsedMs = DateTime.now().millisecondsSinceEpoch - nowMs;
+      final secondsLeft = ((20000 - elapsedMs) / 1000).ceil().clamp(1, 20);
+      final validTimes = [for (var s = secondsLeft; s <= 20; s++) s];
       final creatingCard = find.byKey(const ValueKey('classic-card-6'));
       expect(
         find.descendant(of: creatingCard, matching: find.byType(ClassicStepsBar)),
@@ -498,7 +503,9 @@ void main() {
       expect(
         find.descendant(
           of: creatingCard,
-          matching: find.textContaining(RegExp(r'About (19|20)s left')),
+          matching: find.textContaining(
+            RegExp('About (${validTimes.join('|')})s left'),
+          ),
         ),
         findsOneWidget,
       );

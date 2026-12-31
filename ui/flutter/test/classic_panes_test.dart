@@ -759,6 +759,39 @@ void _mockFileSelector({
 }
 
 void main() {
+  testWidgets('Open by package sends a single windowed start for a game', (
+    t,
+  ) async {
+    final manager = _MockPanesManager();
+    addTearDown(manager.api.close);
+    manager.seed(
+      insts: [
+        _fullInst(0, title: 'MainPhone', running: true, status: 'online'),
+      ],
+    );
+    await _pumpApp(t, manager);
+    await _openInstanceSettings(t, 0);
+    await t.tap(find.text('Apps').first);
+    await _pumpPaneTransition(t);
+
+    final byPackage = find.text('Open by package name');
+    await t.ensureVisible(byPackage);
+    await t.tap(byPackage);
+    await _pumpPaneTransition(t);
+    final field = find.descendant(
+      of: find.byType(ClassicPaneApps),
+      matching: find.byType(EditableText),
+    );
+    await t.ensureVisible(field);
+    manager.api.calls.clear();
+    await t.enterText(field, ' com.manual.game/.Main ');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    final posts = manager.api.calls.where((call) => call.$1 == 'POST');
+    expect(posts.single.$2, '/instances/0/start');
+    expect(posts.single.$3, {'launch': 'com.manual.game/.Main', 'game': true});
+  });
+
   testWidgets(
     'ClassicPaneSettings: inline rename, quick buttons, perf/disp/snd/run/diag cleanup, disk, boss, model, apps, proxy, import, clone, info',
     (t) async {

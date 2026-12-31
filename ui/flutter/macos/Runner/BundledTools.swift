@@ -29,12 +29,12 @@ enum BundledTools {
         return nil
     }
 
-    static func prepare(root: String, executable: String) throws -> [String: String] {
-        let folder = try canonicalNode(URL(fileURLWithPath: root, isDirectory: true), directory: true)
+    static func prepare(root: String, executable: String, home: String = NSHomeDirectory()) throws -> [String: String] {
+        let folder = try WorkspaceFiles.workspace(root).0
         let binary = try canonicalNode(URL(fileURLWithPath: executable))
         let rootPrefix = folder.path + "/"
         let info = try attributes(binary)
-        guard info.st_mode & 0o022 == 0 else { throw BridgeFailure.bundle }
+        guard info.st_mode & 0o022 == 0, access(binary.path, X_OK) == 0 else { throw BridgeFailure.bundle }
         var result = ["executable": binary.path]
         // AppKit and Security.framework may need removable-volume consent
         // before a display on an external workspace can authenticate its
@@ -44,23 +44,28 @@ enum BundledTools {
         if binary.path.hasPrefix(rootPrefix) {
             program = folder
         } else {
-            #if LOCAL_PEER
-            let link = URL(fileURLWithPath: root, isDirectory: true)
-                .appendingPathComponent(".modavd-manager.noindex/ModAVD")
-            let local = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+            let link = folder.appendingPathComponent(".modavd-manager.noindex", isDirectory: true)
+            let local = try canonicalNode(URL(fileURLWithPath: home), directory: true)
                 .appendingPathComponent("Library/Application Support/ModAVD/Manager.noindex", isDirectory: true)
-            program = try canonicalNode(local, directory: true)
+            var allowed = ["ModAVD.app/Contents/MacOS/ModAVD", "tools/modavd-manager"]
+            #if LOCAL_PEER
+            allowed.append("ModAVD")
+            #endif
+            guard let relative = allowed.first(where: { link.appendingPathComponent($0).path == executable }) else {
+                throw BridgeFailure.bundle
+            }
+            let installation = relative == "ModAVD" ? local : local.appendingPathComponent("Next", isDirectory: true)
+            program = try canonicalNode(installation, directory: true)
             let directory = try attributes(program, directory: true)
-            guard link.path == executable, binary.path == program.appendingPathComponent("ModAVD").path,
+            let target = try canonicalNode(link.resolvingSymlinksInPath(), directory: true)
+            guard installation.path == program.path, target.path == program.path,
+                  binary.path == program.appendingPathComponent(relative).path,
                   directory.st_uid == geteuid(), directory.st_mode & 0o777 == 0o700,
                   info.st_uid == geteuid() else { throw BridgeFailure.bundle }
-            #else
-            throw BridgeFailure.bundle
-            #endif
         }
         switch binary.path.dropFirst(program.path.count + 1) {
         case "ModAVD.app/Contents/MacOS/ModAVD":
-            _ = try verify(folder.appendingPathComponent("ModAVD.app"), role: "org.modavd.manager")
+            _ = try verify(program.appendingPathComponent("ModAVD.app"), role: "org.modavd.manager")
         case "tools/modavd-manager":
             _ = try verify(binary, role: "org.modavd.manager-cli")
         case "ModAVD":
@@ -83,6 +88,10 @@ enum BundledTools {
             throw BridgeFailure.bundle
         }
         return result
+    }
+
+    static func verifyExtras(_ library: URL) throws {
+        _ = try verify(library, role: "org.modavd.extras")
     }
 
     private static func verify(_ url: URL, role: String) throws -> Data {

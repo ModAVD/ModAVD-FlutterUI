@@ -142,11 +142,17 @@ class ClassicPaneActions {
     }
   }
 
-  Future<Json?> start(BuildContext context, int i, {bool bare = false}) =>
-      _runInstancePost(context, i, 'start', {if (bare) 'headless': true});
-
-  Future<Json?> play(BuildContext context, int i, String launch) =>
-      _runInstancePost(context, i, 'start', {'launch': launch, 'game': true});
+  Future<Json?> start(
+    BuildContext context,
+    int i, {
+    bool bare = false,
+    String? launch,
+    bool game = false,
+  }) => _runInstancePost(context, i, 'start', {
+    if (bare) 'headless': true,
+    'launch': ?launch,
+    if (game) 'game': true,
+  });
 
   Future<Json?> stop(BuildContext context, int i, {bool force = false}) =>
       _runInstancePost(context, i, 'stop', {'force': force});
@@ -353,10 +359,7 @@ class ClassicPaneActions {
       );
       final isGame = svc.store.info?['game_sessions'] == true &&
           !svc.apps.appsOf(i).any((x) => x['package'] == pkg && x['system'] == true);
-      await _runInstancePost(context, i, 'start', {
-        'launch': pkg,
-        if (isGame) 'game': true,
-      });
+      await start(context, i, launch: pkg, game: isGame);
       return;
     }
     _openingApp[i] = pkg;

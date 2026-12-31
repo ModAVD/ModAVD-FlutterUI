@@ -12,7 +12,7 @@ extension InstancePage on ShellState {
     'true': strings.onLabel,
     'false': strings.close,
   };
-  VoidCallback? powerAction(Json? row) {
+  VoidCallback? powerAction(Json? row, {bool headless = false}) {
     if (row == null ||
         !m.live ||
         busy.contains('action') ||
@@ -25,7 +25,7 @@ extension InstancePage on ShellState {
         !allowed(row, phase.creatingOutcome ? 'resume' : 'boot')) {
       return null;
     }
-    return () => power(row);
+    return () => power(row, headless: headless);
   }
 
   bool matchesInstance(Json x) {
@@ -716,7 +716,7 @@ extension InstancePage on ShellState {
     );
   }
 
-  Future<void> power(Json x) async {
+  Future<void> power(Json x, {bool headless = false}) async {
     final route = '/instances/${x['index']}';
     if (x['status'] == 'create_failed') {
       await postAsk(
@@ -731,10 +731,7 @@ extension InstancePage on ShellState {
         strings.unsavedAppData,
       );
     } else {
-      await mutate(
-        '$route/start',
-        body: {if (Platform.isMacOS && x['engine'] == 'next') 'headless': true},
-      );
+      await mutate('$route/start', body: {if (headless) 'headless': true});
     }
   }
 
