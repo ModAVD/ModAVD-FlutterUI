@@ -2605,6 +2605,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showWindowFps => '显示 Android 帧率';
 
   @override
+  String get showWindowFpsMac => '显示窗口帧率';
+
+  @override
+  String get showWindowFpsMacHint => '在窗口工具栏显示过去一秒 Metal 实际呈现的新帧数，下次打开窗口时生效。';
+
+  @override
   String get showWindowFpsLinuxHint =>
       '在窗口左上角显示 Android 画面流的帧率。支持实时切换的 Linux 窗口会在保存后更新。';
 
@@ -2713,7 +2719,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nextMacChooseWorkspace => '选择工作区';
 
   @override
-  String get nextMacUnavailable => '未找到可用的工作区。请重新选择包含 mas-avd.json 的可信目录。';
+  String get nextMacWorkspaceHint =>
+      '请选择自己拥有、可读写的可信工作区。目录中需有 sdk 文件夹和可用的 ModAVD Manager。可选择指向该目录的符号链接。点击「启动并连接」将启动管理服务。';
+
+  @override
+  String get nextMacUnavailable =>
+      '无法使用此工作区。请确认你拥有该目录且能读写，其他用户没有公共写入权限，并检查 sdk 文件夹和已签名的 ModAVD Manager 是否可用。';
 
   @override
   String get nextMacPorts => '实例端口不可用，请检查工作区的端口配置。';
@@ -2810,6 +2821,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nextMacNoPlayCover => '未发现可识别的 PlayCover 游戏。仍可添加已安装的安卓游戏。';
 
   @override
+  String get nextMacPlayCoverFolder => '选择其他 PlayCover 应用目录…';
+
+  @override
   String get nextMacArknights => '明日方舟';
 
   @override
@@ -2862,7 +2876,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nextMacMaaHelp =>
-      '将同名 JSON 放入 maa-cli 的 profiles 目录。MaaEnd 和 M9A 可新建 ADB 控制器并填写下方两项。MaaFramework.json 仅供对照。';
+      '将同名 JSON 放入 maa-cli 的 profiles 目录。MaaEnd 和 M9A 可新建 ADB 控制器并填写下方两项。';
+
+  @override
+  String get nextMacMaaExtras =>
+      '已导出共享内存截图和触控配置。MaaFramework 6 可使用此文件中的 adb 参数。请将整个目录保留在原位。';
 
   @override
   String nextMacInstance(String name) {

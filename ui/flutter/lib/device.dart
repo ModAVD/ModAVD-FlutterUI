@@ -62,7 +62,9 @@ extension Device on ShellState {
                   : running
                   ? strings.shutDown
                   : Platform.isMacOS && x['engine'] == 'next'
-                  ? strings.nextMacHeadless
+                  ? (m.canStartWindow(x)
+                        ? strings.nextMacNewWindow
+                        : strings.nextMacHeadless)
                   : strings.start,
               powerAction(x),
               primary: !running,

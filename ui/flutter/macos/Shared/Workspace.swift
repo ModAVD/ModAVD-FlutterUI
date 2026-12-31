@@ -17,7 +17,7 @@ func attributes(_ url: URL, directory: Bool = false) throws -> stat {
 }
 
 // POSIX keeps /private/var and /private/tmp canonical even when Foundation
-// shortens their spelling. Follow ancestors, never the selected final node.
+// shortens their spelling. Only a selected workspace may itself be a link.
 func canonicalNode(_ url: URL, directory: Bool = false) throws -> URL {
     let before = try attributes(url, directory: directory)
     guard let resolved = realpath(url.path, nil) else { throw BridgeFailure.invalid }
@@ -64,19 +64,47 @@ struct WorkspaceFiles {
     let id: String
     let config: Object
 
-    static func checkedRoot(_ path: String) throws -> (URL, String) {
-        guard path.hasPrefix("/"), !path.utf8.contains(0),
-              let url = try? canonicalNode(URL(fileURLWithPath: path, isDirectory: true), directory: true),
-              !url.pathComponents.contains(where: { $0.lowercased().hasSuffix(".app") }),
-              let info = try? attributes(url, directory: true), info.st_uid == geteuid(),
-              info.st_mode & 0o002 == 0 else { throw BridgeFailure.workspace }
+    static func checkedRoot(_ path: String, allowLink: Bool = true) throws -> (URL, String) {
+        guard path.hasPrefix("/"), !path.utf8.contains(0) else { throw BridgeFailure.workspace }
+        // Pin the directory first. Resolving an alias must not allow a different
+        // directory to pass the owner and permission checks.
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (allowLink ? 0 : O_NOFOLLOW))
+        guard fd >= 0 else { throw BridgeFailure.workspace }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o002 == 0,
+              let resolved = realpath(path, nil) else { throw BridgeFailure.workspace }
+        defer { free(resolved) }
+        let url = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        guard !url.pathComponents.contains(where: { $0.lowercased().hasSuffix(".app") }),
+              let after = try? attributes(url, directory: true), identity(after) == identity(info),
+              access(url.path, R_OK | W_OK | X_OK) == 0 else { throw BridgeFailure.workspace }
         return (url, identity(info))
     }
 
+    static func workspace(_ path: String) throws -> (URL, String) {
+        let target = try checkedRoot(path)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.0.appendingPathComponent("sdk").path,
+                                             isDirectory: &isDir), isDir.boolValue else {
+            throw BridgeFailure.workspace
+        }
+        return target
+    }
+
     init(_ path: String) throws {
-        (root, id) = try Self.checkedRoot(path)
-        guard let data = try? readRegular(root.appendingPathComponent("mas-avd.json"), limit: 4 << 20),
-              let object = try? jsonObject(data), object["instances"] is Object else {
+        (root, id) = try Self.workspace(path)
+        // Only the standalone Maa adapter needs this offline cross-check.
+        // A new workspace has no occupants. Never manufacture a birth time.
+        let file = root.appendingPathComponent("mas-avd.json")
+        var info = stat()
+        if lstat(file.path, &info) != 0 && errno == ENOENT {
+            config = [:]
+            return
+        }
+        guard var data = try? readRegular(file, limit: 4 << 20) else { throw BridgeFailure.workspace }
+        if data.starts(with: [0xef, 0xbb, 0xbf]) { data.removeFirst(3) }
+        guard let object = try? jsonObject(data), object["instances"] == nil || object["instances"] is Object else {
             throw BridgeFailure.workspace
         }
         config = object

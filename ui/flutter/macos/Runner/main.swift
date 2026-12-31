@@ -3,9 +3,18 @@ import FlutterMacOS
 
 /// A programmatic Flutter host for the command-line-tools build. The native
 /// menu handles only standard macOS keyboard and window operations.
-final class AppDelegate: FlutterAppDelegate {
+final class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     private var host: NSWindow?
     private var bridge: NextBridge?
+    private var menuLanguage: String?
+
+    func localizeMenu(_ language: String) {
+        guard language == "zh" || language == "en", language != menuLanguage else { return }
+        menuLanguage = language
+        let menu = mainMenu(zh: language == "zh")
+        NSApp.mainMenu = menu
+        applicationMenu = menu
+    }
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
         let project = FlutterDartProject()
@@ -17,9 +26,12 @@ final class AppDelegate: FlutterAppDelegate {
                               backing: .buffered, defer: false)
         window.title = "ModAVD"
         window.isReleasedWhenClosed = false
+        window.delegate = self
         host = window
         mainFlutterWindow = window
-        bridge = NextBridge(view, window: window)
+        bridge = NextBridge(view, window: window) { [weak self] language in
+            self?.localizeMenu(language)
+        }
         let frame = window.frame
         window.contentViewController = view
         window.setFrame(frame, display: true)
@@ -34,16 +46,32 @@ final class AppDelegate: FlutterAppDelegate {
 
     @objc func forwardMenu(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String, host?.attachedSheet == nil else { return }
+        showWindow(nil)
         bridge?.dispatchShortcut(key)
     }
 
-    override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    @objc func showWindow(_ sender: Any?) {
+        if host?.isMiniaturized == true { host?.deminiaturize(sender) }
+        host?.makeKeyAndOrderFront(sender)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === host else { return true }
+        sender.orderOut(nil)
+        return false
+    }
+
+    override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow(nil)
+        return false
+    }
+
+    override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }
 
-func mainMenu() -> NSMenu {
+func mainMenu(zh: Bool) -> NSMenu {
     let menu = NSMenu()
-    let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
     func submenu(_ title: String) -> NSMenu {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: title)
@@ -71,6 +99,8 @@ func mainMenu() -> NSMenu {
     edit.addItem(withTitle: zh ? "粘贴" : "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
     edit.addItem(withTitle: zh ? "全选" : "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     let windows = submenu(zh ? "窗口" : "Window")
+    windows.addItem(withTitle: zh ? "显示 ModAVD" : "Show ModAVD", action: #selector(AppDelegate.showWindow(_:)),
+                    keyEquivalent: "0").target = NSApp.delegate
     windows.addItem(withTitle: zh ? "最小化" : "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
     windows.addItem(withTitle: zh ? "关闭" : "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     NSApp.windowsMenu = windows
@@ -82,6 +112,5 @@ let application = NSApplication.shared
 let delegate = AppDelegate()
 application.delegate = delegate
 application.setActivationPolicy(.regular)
-application.mainMenu = mainMenu()
-delegate.applicationMenu = application.mainMenu
+delegate.localizeMenu(Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en")
 application.run()

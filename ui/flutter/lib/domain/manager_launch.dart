@@ -36,6 +36,15 @@ final class ManagerLaunch {
         _posix.join(root, 'ModAVD'),
         _posix.join(root, 'ModAVD.app', 'Contents', 'MacOS', 'ModAVD'),
         _posix.join(root, 'tools', 'modavd-manager'),
+        _posix.join(
+          root,
+          '.modavd-manager.noindex',
+          'ModAVD.app',
+          'Contents',
+          'MacOS',
+          'ModAVD',
+        ),
+        _posix.join(root, '.modavd-manager.noindex', 'tools', 'modavd-manager'),
         _posix.join(root, '.modavd-manager.noindex', 'ModAVD'),
       ].where(
         (p) =>

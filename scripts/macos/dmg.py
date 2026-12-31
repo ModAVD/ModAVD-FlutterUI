@@ -101,12 +101,13 @@ def check_volume(mount, expected):
     require(contents == expected, "Mounted application differs from the sealed input")
 
 
-def create(app, version, contents, destination):
+def create(app, version, contents, destination, *, release=False):
     import dmgbuild
 
     # Whitelist one application. Never include the containing staging tree.
-    run("/usr/bin/xcrun", "swift", BACKGROUND, app.parent, "local")
-    target = destination / f"ModAVD-FlutterUI-{version}-macOS-arm64-local.dmg"
+    run("/usr/bin/xcrun", "swift", BACKGROUND, app.parent, "release" if release else "local")
+    suffix = "macos-arm64" if release else "macOS-arm64-local"
+    target = destination / f"ModAVD-FlutterUI-{version}-{suffix}.dmg"
     require(not os.path.lexists(target))
     settings = {
         "format": "UDZO", "filesystem": "HFS+", "files": [str(app)],
@@ -121,6 +122,8 @@ def create(app, version, contents, destination):
     dmgbuild.build_dmg(str(target), VOLUME, settings=settings)
     with mounted(target) as mount:
         check_volume(mount, contents)
+    if release:  # The publish job computes a single SHA256SUMS.txt for all platforms.
+        return
     with target.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     with target.with_suffix(".dmg.sha256").open("x", encoding="utf-8") as checksum:

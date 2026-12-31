@@ -42,7 +42,7 @@ final class NextActions {
     return fresh;
   }
 
-  Future<void> _finish(ActionReceipt? receipt, String kind) async {
+  Future<Json> _finish(ActionReceipt? receipt, String kind) async {
     _check();
     if (receipt == null || receipt.tasks.length != 1) {
       throw Problem(strings.taskNotAcknowledged);
@@ -67,20 +67,31 @@ final class NextActions {
           error['message'] is String ? fault(error) : strings.nextMacGameError,
       });
     }
+    return obj(job.raw['result']);
   }
 
-  Future<void> start() async {
-    final fresh = await verify(running: false);
-    if (fresh['running'] != false ||
-        fresh['status'] != 'offline' ||
-        !allowed(fresh, 'boot')) {
+  Future<void> _start(Json row, {String? launch, bool game = false}) async {
+    final offline = row['running'] == false && row['status'] == 'offline';
+    if (!allowed(row, 'boot') || (!offline && (!game || !canInstallApk(row)))) {
       throw const Problem.local(ManagerFault.instanceTargetChanged);
     }
-    await _finish(
-      await actions.submit('$route/start', body: {'headless': true}),
+    final result = await _finish(
+      await actions.submit(
+        '$route/start',
+        body: {
+          'launch': ?launch,
+          if (game) 'game': true else 'headless': true,
+        },
+      ),
       'start',
     );
-    await verify(afterStart: true);
+    // A completed start is not sufficient evidence that an app opened.
+    if (launch != null &&
+        (obj(result['app'])['ok'] != true ||
+            obj(result['game'])['interrupted'] == true)) {
+      throw Problem(strings.nextMacGameError);
+    }
+    await verify(afterStart: offline);
   }
 
   Future<void> window({bool hide = false, bool detach = false}) async {
@@ -133,12 +144,20 @@ final class NextActions {
     GameRequest request, {
     required Future<bool> Function(String file) confirmInstall,
   }) async {
-    final row = await verify(running: false);
-    if (row['running'] == false && row['status'] == 'offline') {
-      await start();
-    }
-    // /packages is a filtered inventory, not a launchability check.
+    var row = await verify(running: false);
+    final offline = row['running'] == false && row['status'] == 'offline';
     final game = request.source;
+    if (offline && game == null) {
+      await _start(
+        row,
+        launch: request.target,
+        game: request.window && manager.canStartGame(row),
+      );
+      return true;
+    }
+    // Only the separate APK flow needs a running guest for inventory and
+    // confirmation. Never use the filtered package list for saved shortcuts.
+    if (offline) await _start(row);
     if (game != null && !await _installed(game.package)) {
       final path = request.apk;
       if (path == null) {
@@ -167,8 +186,12 @@ final class NextActions {
         throw Problem(strings.nextMacQuery);
       }
     }
-    if (request.window && manager.canShowWindow(row)) await window();
-    await _launch(request.target, strings.nextMacGameError);
+    if (game != null) row = await verify();
+    if (request.window && manager.canStartGame(row)) {
+      await _start(row, launch: request.target, game: true);
+    } else {
+      await _launch(request.target, strings.nextMacGameError);
+    }
     return true;
   }
 }

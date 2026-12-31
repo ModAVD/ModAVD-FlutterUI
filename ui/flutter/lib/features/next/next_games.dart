@@ -39,6 +39,7 @@ class _GamePickerState extends State<GamePicker> {
   List<PlayCoverGame>? _games;
   PlayCoverGame? _source;
   String? _apk;
+  bool _browsing = false, _scanFailed = false;
   bool _consent = false, _failed = false;
   late bool _window = widget.windows;
 
@@ -62,6 +63,32 @@ class _GamePickerState extends State<GamePicker> {
         _games = found;
         _source = found.firstOrNull;
       });
+    }
+  }
+
+  Future<void> _browse() async {
+    if (_browsing) return;
+    setState(() {
+      _browsing = true;
+      _scanFailed = false;
+    });
+    try {
+      final bundles = await nextBridge.invokeListMethod<String>(
+        'choosePlayCoverFolder',
+      );
+      if (!mounted || bundles == null) return;
+      final found = PlayCoverGame.detected(bundles);
+      setState(() {
+        _games = found;
+        _source = found.firstOrNull;
+        _consent = false;
+        _apk = null;
+        _failed = false;
+      });
+    } on PlatformException {
+      if (mounted) setState(() => _scanFailed = true);
+    } finally {
+      if (mounted) setState(() => _browsing = false);
     }
   }
 
@@ -116,6 +143,7 @@ class _GamePickerState extends State<GamePicker> {
   Widget build(BuildContext context) {
     final s = context.strings, game = _source, games = _games;
     final canLaunch =
+        !_browsing &&
         games != null &&
         (game == null
             ? validGameLabel(_name.text) && validGameTarget(_target.text.trim())
@@ -153,6 +181,15 @@ class _GamePickerState extends State<GamePicker> {
                   }),
                   width: 440,
                 ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: HyperlinkButton(
+                  key: const ValueKey('playcover-folder'),
+                  onPressed: _browsing ? null : _browse,
+                  child: Text(s.nextMacPlayCoverFolder),
+                ),
+              ),
+              if (_scanFailed) Text(s.nextMacFailed),
               gap12,
               if (game != null) ...[
                 // Keep changing display values out of read-only text-field

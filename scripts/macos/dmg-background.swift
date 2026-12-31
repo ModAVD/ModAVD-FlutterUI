@@ -58,6 +58,9 @@ func render(_ scale: Int) throws {
     if local {
         label("本机测试版 · 未公证", x: 648, top: 336, pt: 14, weight: .medium, color: muted, right: true)
         label("Local build · Unnotarized", x: 648, top: 361, pt: 13, color: muted, right: true)
+    } else {
+        label("临时签名 · 未公证", x: 648, top: 336, pt: 14, weight: .medium, color: muted, right: true)
+        label("Ad hoc · Unnotarized", x: 648, top: 361, pt: 13, color: muted, right: true)
     }
     context.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()

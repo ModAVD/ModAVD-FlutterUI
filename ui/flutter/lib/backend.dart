@@ -305,9 +305,24 @@ class Session {
     final isWindows = Platform.isWindows;
     final isMacOS = Platform.isMacOS;
     final ctx = isWindows ? win : posix;
-    final root = ctx.normalize(selected.trim());
+    var root = ctx.normalize(selected.trim());
     if (!_isValidRootPath(root, windows: isWindows)) {
       throw const Problem.local(ManagerFault.selectLocalDrive);
+    }
+    if (isMacOS) {
+      // Pin the same trusted directory for discovery, launch and shortcuts.
+      // A user-selected alias can change while the Manager is running.
+      try {
+        final resolved = await const MethodChannel(
+          'modavd/owner',
+        ).invokeMethod<String>('workspace', root);
+        if (resolved == null || !posix.isAbsolute(resolved)) {
+          throw const Problem.local(ManagerFault.incompleteInstall);
+        }
+        root = resolved;
+      } on PlatformException {
+        throw const Problem.local(ManagerFault.incompleteInstall);
+      }
     }
     var exe = ManagerLaunch.executablePath(
       root,

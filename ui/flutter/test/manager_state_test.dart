@@ -128,6 +128,7 @@ class _Loopback extends Backend {
         !{'/instances/2/start', '/jobs/j7/cancel'}.contains(route)) {
       throw StateError(route);
     }
+    if (route == '/instances/2/start') writes.add((method, body, query));
     return response.future;
   }
 }
@@ -1118,40 +1119,51 @@ void main() {
     },
   );
 
-  testWidgets(
-    'macOS sends theme changes to the native title bar without a custom frame',
-    (t) async {
-      final manager = _Session();
-      addTearDown(manager.api.close);
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final dark = <bool>[];
-      messenger.setMockMethodCallHandler(ShellState.frame, (call) async {
-        if (call.method == 'setAppearance') {
-          dark.add((call.arguments as Map)['dark'] as bool);
-        }
-        return false;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(ShellState.frame, null),
-      );
-      await t.pumpWidget(Launcher(manager: manager, customFrame: false));
-      await t.pumpAndSettle();
-      expect(dark, [false]);
-      for (final theme in ['dark', 'light']) {
-        manager.uiPreferences.value = (
-          theme: theme,
-          language: 'en',
-          languageChoice: 'en',
-          systemLanguage: 'en',
-        );
-        await t.pumpAndSettle();
-        expect(dark.last, theme == 'dark');
+  testWidgets('macOS syncs title bar and menu even for language-only changes', (
+    t,
+  ) async {
+    final manager = _Session();
+    addTearDown(manager.api.close);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final dark = <bool>[];
+    final languages = <String>[];
+    messenger.setMockMethodCallHandler(ShellState.frame, (call) async {
+      if (call.method == 'setAppearance') {
+        dark.add((call.arguments as Map)['dark'] as bool);
+        languages.add((call.arguments as Map)['language'] as String);
       }
-      await t.pumpWidget(const SizedBox.shrink());
-    },
-    skip: !Platform.isMacOS,
-  );
+      return false;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ShellState.frame, null),
+    );
+    await t.pumpWidget(Launcher(manager: manager, customFrame: false));
+    await t.pumpAndSettle();
+    expect(dark, [false]);
+    for (final theme in ['dark', 'light']) {
+      manager.uiPreferences.value = (
+        theme: theme,
+        language: 'en',
+        languageChoice: 'en',
+        systemLanguage: 'en',
+      );
+      await t.pumpAndSettle();
+      expect(dark.last, theme == 'dark');
+    }
+    for (final language in ['zh-CN', 'en']) {
+      manager.uiPreferences.value = (
+        theme: 'light',
+        language: language,
+        languageChoice: language,
+        systemLanguage: 'en',
+      );
+      await t.pumpAndSettle();
+      expect(languages.last, language.split('-').first);
+      expect(dark.last, isFalse);
+    }
+    await t.pumpWidget(const SizedBox.shrink());
+  }, skip: !Platform.isMacOS);
 
   testWidgets(
     'Next window actions follow display readiness independently of boot',
@@ -1197,9 +1209,30 @@ void main() {
       await t.pumpAndSettle();
       shell.redraw(() => shell.detailTab = DeviceTab.overview);
       manager.info['game_sessions'] = true;
+      manager.info['window_start'] = false;
+      manager.replaceRow(offline);
+      await t.pumpAndSettle();
+      expect(find.text(shell.strings.nextMacNewWindow), findsNothing);
+      expect(find.text(shell.strings.nextMacHeadless), findsOneWidget);
+      manager.info['window_start'] = true;
       manager.replaceRow(offline);
       await t.pumpAndSettle();
       expect(find.text(shell.strings.nextMacNewWindow), findsOneWidget);
+      expect(find.text(shell.strings.nextMacHeadless), findsOneWidget);
+      manager.api.response.complete(<String, dynamic>{});
+      for (final label in [
+        shell.strings.nextMacNewWindow,
+        shell.strings.nextMacHeadless,
+      ]) {
+        await t.ensureVisible(find.text(label));
+        await t.pumpAndSettle();
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+      expect(manager.api.writes.map((r) => r.$2), [
+        {},
+        {'headless': true},
+      ]);
       manager.replaceRow({
         ...offline,
         'engine_caps': {'known': true, 'boot': true, 'window_show': false},
@@ -1389,6 +1422,8 @@ void main() {
     await t.ensureVisible(toggle);
     final hint = Platform.isLinux
         ? shell.strings.showWindowFpsLinuxHint
+        : Platform.isMacOS
+        ? shell.strings.showWindowFpsMacHint
         : shell.strings.showWindowFpsHint;
     expect(find.text(hint), findsOneWidget);
     expect(t.widget<ToggleSwitch>(toggle).checked, false);
@@ -1634,6 +1669,31 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('the Dock keeps one SSE client while previews are suspended', (
+    t,
+  ) async {
+    final events = _Events();
+    final manager = Manager.withTransport(
+      (_) => events,
+      keepFeedWhileHidden: true,
+    );
+    addTearDown(manager.dispose);
+    manager.setViewSuspended(true);
+    await manager.connectSession(() async => events.session);
+    await t.pump();
+    expect(manager.viewSuspended.value, isTrue);
+    expect(manager.live, isTrue);
+    expect(events.starts, 1);
+    manager.saveJob(task(12, 'running'));
+    manager.saveJob(task(12, 'done'), source: JobSource.event);
+    await t.pump(const Duration(seconds: 90));
+    manager.setViewSuspended(false);
+    await t.pump();
+    expect(manager.live, isTrue);
+    expect(events.starts, 1);
+    expect(events.stops, 0);
+  });
 
   testWidgets(
     'hidden pauses an idle feed, pending work drains, and restore resynchronizes once',

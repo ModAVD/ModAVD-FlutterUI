@@ -26,7 +26,9 @@ extension ManagerText on AppLocalizations {
 
   String get sessionInvalidText => sessionInvalid(managerExecutable);
 
-  String get incompleteInstallText => incompleteInstall(managerExecutable);
+  String get incompleteInstallText => Platform.isMacOS
+      ? nextMacUnavailable
+      : incompleteInstall(managerExecutable);
 
   String get serviceMissingText => serviceMissing(managerExecutable);
 
@@ -37,7 +39,9 @@ extension ManagerText on AppLocalizations {
 
   String get startupHintText => startupHint(managerExecutable);
 
-  String get selectInstallHintText => selectInstallHint(managerExecutable);
+  String get selectInstallHintText => Platform.isMacOS
+      ? nextMacWorkspaceHint
+      : selectInstallHint(managerExecutable);
 
   String get installExampleText => installExample(installExamplePath);
 

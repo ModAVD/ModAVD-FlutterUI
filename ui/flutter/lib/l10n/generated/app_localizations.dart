@@ -4930,6 +4930,18 @@ abstract class AppLocalizations {
   /// **'Show Android FPS'**
   String get showWindowFps;
 
+  /// No description provided for @showWindowFpsMac.
+  ///
+  /// In en, this message translates to:
+  /// **'Show window FPS'**
+  String get showWindowFpsMac;
+
+  /// No description provided for @showWindowFpsMacHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show new frames presented by Metal over the past second in the toolbar. Takes effect the next time the window opens.'**
+  String get showWindowFpsMacHint;
+
   /// No description provided for @showWindowFpsLinuxHint.
   ///
   /// In en, this message translates to:
@@ -5122,10 +5134,16 @@ abstract class AppLocalizations {
   /// **'Choose workspace'**
   String get nextMacChooseWorkspace;
 
+  /// No description provided for @nextMacWorkspaceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a trusted, writable workspace you own with an sdk folder and a working ModAVD Manager. A symlink to the workspace is fine. Start and connect will run the Manager.'**
+  String get nextMacWorkspaceHint;
+
   /// No description provided for @nextMacUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'Choose a trusted workspace with a readable mas-avd.json file.'**
+  /// **'Check that you own the workspace, can read and write it, and that it is not world-writable. It must contain an sdk folder and a signed ModAVD Manager.'**
   String get nextMacUnavailable;
 
   /// No description provided for @nextMacPorts.
@@ -5314,6 +5332,12 @@ abstract class AppLocalizations {
   /// **'No supported PlayCover games found. You can still add an installed Android game.'**
   String get nextMacNoPlayCover;
 
+  /// No description provided for @nextMacPlayCoverFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a different PlayCover apps folder…'**
+  String get nextMacPlayCoverFolder;
+
   /// No description provided for @nextMacArknights.
   ///
   /// In en, this message translates to:
@@ -5413,8 +5437,14 @@ abstract class AppLocalizations {
   /// No description provided for @nextMacMaaHelp.
   ///
   /// In en, this message translates to:
-  /// **'Place the matching JSON file in the maa-cli profiles folder. In MaaEnd and M9A create an ADB controller with both values below. MaaFramework.json is for reference only.'**
+  /// **'Place the matching JSON file in the maa-cli profiles folder. In MaaEnd and M9A create an ADB controller with both values below.'**
   String get nextMacMaaHelp;
+
+  /// No description provided for @nextMacMaaExtras.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared memory capture and touch are ready. Use the adb parameters from this file with MaaFramework 6. Keep the entire folder in place.'**
+  String get nextMacMaaExtras;
 
   /// No description provided for @nextMacInstance.
   ///

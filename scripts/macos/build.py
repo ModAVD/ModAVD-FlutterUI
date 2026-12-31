@@ -50,6 +50,7 @@ def native_tests():
         folder = Path(work)
         helper, tests = folder / "maa-adb", folder / "tools/modavd-manager"
         tests.parent.mkdir()
+        (folder / "sdk").mkdir()
         maa(helper)
         primary = folder / "ModAVD.app/Contents/MacOS/ModAVD"
         primary.parent.mkdir(parents=True)
@@ -58,7 +59,12 @@ def native_tests():
                        SWIFT / "Runner/BundledTools.swift", SWIFT / "Tests/main.swift"], tests,
                       "-import-objc-header", SWIFT / "Runner/Owner.h")
         sign(tests, "org.modavd.manager-cli")
-        subprocess.run([tests, helper], check=True)
+        extras = folder / "extras/libmodavd_extras.dylib"
+        extras.parent.mkdir()
+        subprocess.run(["/usr/bin/xcrun", "clang", "-dynamiclib", "-x", "c", "-", "-o", extras],
+                       input=b"int modavd_api_version(void) { return 5; }\n", check=True)
+        sign(extras, "org.modavd.extras")
+        subprocess.run([tests, helper, extras], check=True)
 
 
 def flutter_source(stage, tool, *, offline=False):
@@ -198,8 +204,12 @@ def main():
     parser.add_argument("--local-peer", action="store_true", help="Allow an existing local Manager/display pair")
     parser.add_argument("--flutter", type=Path, default=os.environ.get("FLUTTER_ROOT"))
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--dmg", action="store_true", help="Publish a local disk image instead of an app directory")
+    package = parser.add_mutually_exclusive_group()
+    package.add_argument("--dmg", action="store_true", help="Publish a local disk image instead of an app directory")
+    package.add_argument("--release-assets", action="store_true", help="Package the same verified app as DMG and ZIP")
     args = parser.parse_args()
+    if args.release_assets and args.local_peer:
+        parser.error("Release assets cannot enable local development pairing")
     require(platform.system() == "Darwin" and platform.machine() == "arm64", "Requires Apple Silicon")
     os.umask(0o077)
     for key in list(os.environ):
@@ -227,9 +237,15 @@ def main():
         files = verify(app)
         product = stage / "product"
         product.mkdir()
-        if args.dmg:
+        if args.dmg or args.release_assets:
             import dmg
-            dmg.create(app, version, files, product)
+            dmg.create(app, version, files, product, release=args.release_assets)
+            if args.release_assets:
+                archive = product / f"ModAVD-FlutterUI-{version}-macos-arm64.zip"
+                run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, archive)
+                extracted = stage / "extracted"
+                run("/usr/bin/ditto", "-x", "-k", archive, extracted)
+                require(verify(extracted / APP) == files, "ZIP differs from the sealed input")
         else:
             app.rename(product / APP)
         # A staging directory on the same filesystem. Never merge into an existing product.

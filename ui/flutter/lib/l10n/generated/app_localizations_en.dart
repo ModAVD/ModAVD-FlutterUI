@@ -2810,6 +2810,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showWindowFps => 'Show Android FPS';
 
   @override
+  String get showWindowFpsMac => 'Show window FPS';
+
+  @override
+  String get showWindowFpsMacHint =>
+      'Show new frames presented by Metal over the past second in the toolbar. Takes effect the next time the window opens.';
+
+  @override
   String get showWindowFpsLinuxHint =>
       'The top-left counter measures the Android display stream. Compatible Linux windows update as soon as you save.';
 
@@ -2925,8 +2932,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nextMacChooseWorkspace => 'Choose workspace';
 
   @override
+  String get nextMacWorkspaceHint =>
+      'Choose a trusted, writable workspace you own with an sdk folder and a working ModAVD Manager. A symlink to the workspace is fine. Start and connect will run the Manager.';
+
+  @override
   String get nextMacUnavailable =>
-      'Choose a trusted workspace with a readable mas-avd.json file.';
+      'Check that you own the workspace, can read and write it, and that it is not world-writable. It must contain an sdk folder and a signed ModAVD Manager.';
 
   @override
   String get nextMacPorts => 'Check the port settings for this workspace.';
@@ -3038,6 +3049,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No supported PlayCover games found. You can still add an installed Android game.';
 
   @override
+  String get nextMacPlayCoverFolder =>
+      'Choose a different PlayCover apps folder…';
+
+  @override
   String get nextMacArknights => 'Arknights';
 
   @override
@@ -3091,7 +3106,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nextMacMaaHelp =>
-      'Place the matching JSON file in the maa-cli profiles folder. In MaaEnd and M9A create an ADB controller with both values below. MaaFramework.json is for reference only.';
+      'Place the matching JSON file in the maa-cli profiles folder. In MaaEnd and M9A create an ADB controller with both values below.';
+
+  @override
+  String get nextMacMaaExtras =>
+      'Shared memory capture and touch are ready. Use the adb parameters from this file with MaaFramework 6. Keep the entire folder in place.';
 
   @override
   String nextMacInstance(String name) {

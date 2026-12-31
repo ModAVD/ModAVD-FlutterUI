@@ -153,7 +153,10 @@ Future<void> main(List<String> args) async {
     executable: Platform.resolvedExecutable,
     arguments: args,
   );
-  final manager = Manager.forLaunch(entry);
+  final manager = Manager.forLaunch(
+    entry,
+    keepFeedWhileHidden: Platform.isMacOS,
+  );
   if (Platform.isMacOS) {
     manager.loadWelcome(ViewPreference.local);
   } else {
@@ -304,6 +307,7 @@ class _LauncherState extends State<Launcher> {
   Map<Object?, Object?>? _rawSystemColors;
   bool? _lastAppearanceDark;
   bool? _lastAppearanceHc;
+  String? _lastMenuLanguage;
   final ValueNotifier<bool> _hasModalBarrier = ValueNotifier(false);
   late final _ModalBarrierObserver _modalObserver = _ModalBarrierObserver((
     open,
@@ -388,12 +392,14 @@ class _LauncherState extends State<Launcher> {
   Future<void> _syncAppearance({
     required bool dark,
     required bool highContrast,
+    required String? menuLanguage,
   }) async {
     try {
       final active = await _frameChannel.invokeMethod<bool>('setAppearance', {
         'dark': dark,
         'highContrast': highContrast,
         'backdrop': 'mica',
+        'language': ?menuLanguage,
       });
       if (!mounted) return;
       if (_lastAppearanceDark == dark &&
@@ -421,7 +427,9 @@ class _LauncherState extends State<Launcher> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ModAvdThemeStyle>(
+  Widget build(
+    BuildContext context,
+  ) => ValueListenableBuilder<ModAvdThemeStyle>(
     valueListenable: widget.manager.themeStyle,
     child: Shell(
       key: widget.shell,
@@ -464,6 +472,9 @@ class _LauncherState extends State<Launcher> {
           child: ManagerFocusMode(child: navigator ?? const SizedBox.shrink()),
           builder: (context, _, focusManagedNavigator) {
             final dark = FluentTheme.of(context).brightness == Brightness.dark;
+            final menuLanguage = Platform.isMacOS
+                ? Localizations.localeOf(context).languageCode
+                : null;
             final highContrast =
                 MediaQuery.highContrastOf(context) || _osHighContrast;
             final systemColors = ModAvdSystemColors.tryParse(
@@ -472,11 +483,17 @@ class _LauncherState extends State<Launcher> {
             );
             if ((Platform.isWindows || Platform.isMacOS) &&
                 (_lastAppearanceDark != dark ||
-                    _lastAppearanceHc != highContrast)) {
+                    _lastAppearanceHc != highContrast ||
+                    _lastMenuLanguage != menuLanguage)) {
               _lastAppearanceDark = dark;
               _lastAppearanceHc = highContrast;
+              _lastMenuLanguage = menuLanguage;
               scheduleMicrotask(
-                () => _syncAppearance(dark: dark, highContrast: highContrast),
+                () => _syncAppearance(
+                  dark: dark,
+                  highContrast: highContrast,
+                  menuLanguage: menuLanguage,
+                ),
               );
             }
             final effectiveBackdrop =
@@ -1057,8 +1074,8 @@ class ShellState extends State<Shell>
     );
   }
 
-  // A native picker or an adjacent window only makes us inactive. Stop
-  // the idle event feed for hidden/minimized windows, never on focus loss.
+  // A native picker or an adjacent window only makes us inactive.
+  // Pause previews only when the window is hidden or minimized.
   void _visibilityChanged(AppLifecycleState state) {
     if (!mounted) return;
     switch (state) {

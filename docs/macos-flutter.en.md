@@ -7,14 +7,16 @@
 Use Apple Silicon with macOS 13 or later, a prepared [Next workspace](https://github.com/ModAVD/ModAVD/tree/main/ports/macos) and a separate [ModAVDManager](https://github.com/ModAVD/ModAVDManager) installation. The local DMG supplies FlutterUI and the Maa adapter. Manager, NextDisplay, the SDK, system images, games and instance data stay outside it.
 
 1. Drag `ModAVD.app` from the image to Applications. Keep any Manager app of the same name inside the workspace.
-2. Start FlutterUI. Press ⌘O to select a trusted workspace root. Check that it contains `sdk`, `mas-avd.json` and a usable HTTP Manager. Click **Start and connect**. Passing `--root "$WORKSPACE"` to the FlutterUI executable connects directly.
-3. Press ⌘R to refresh or ⌘N to create an instance. In the overview, start headless or choose **Start with window** if NextDisplay is configured. Hiding keeps the display session. Detaching ends that session. Android keeps running in both cases. Shut down the instance from the manager to stop it.
+2. Start FlutterUI. Press ⌘O to select a trusted workspace root. Choose a directory you own with read and write access, an `sdk` folder and a signed HTTP Manager. The directory must not be world-writable. You may select a symlink to it. Manager initializes new workspaces as needed. Click **Start and connect**. Passing `--root "$WORKSPACE"` to the FlutterUI executable connects directly.
+3. Press ⌘R to refresh or ⌘N to create an instance. The main start button follows Manager’s `window_start` capability. **Start headless** remains available when a window can open. Hiding keeps the display session. Detaching ends that session. Android keeps running in both cases. Shut down the instance from the manager to stop it.
 
 The native title bar follows the app’s light or dark theme. The download buttons open the [FlutterUI releases](https://github.com/ModAVD/ModAVD-FlutterUI/releases) and [official ModAVD releases](https://github.com/ModAVD/ModAVD/releases) in the default browser.
 
 FlutterUI looks for `ModAVD`, `ModAVD.app/Contents/MacOS/ModAVD`, `tools/modavd-manager` and the development link described below, in that order under the root. The `tools/modavd` CLI cannot serve the required HTTP API. The client launches the manager with `--root <dir> --no-window`. It discovers running services via `~/Library/Application Support/ModAVD/ui-*.json`, checks each candidate and pins subsequent requests to the executable that owns the listener.
 
-**The official component layout currently starts headless.** FlutterUI does not pass a NextDisplay pairing when it starts the workspace’s `ModAVD.app` or `tools/modavd-manager`. Window protocol v1 uses the `org.modavd.cli` signing role described below. Window actions and the game window option appear only when `GET /api/info` reports `game_sessions: true`. Saved games can still launch headless without this capability.
+With matching versions of Manager and NextDisplay, put `NextDisplay.app` beside the Manager’s `ModAVD.app` and `tools/`. Same-team Developer ID builds pair automatically. Verify the source of local ad-hoc builds and explicitly register the signatures using the [NextDisplay guide](https://github.com/ModAVD/ModAVD/blob/main/ports/macos/next-display/README.md). For external data, install the programs on internal storage at `~/Library/Application Support/ModAVD/Manager.noindex/Next` (0700). The workspace can contain just the SDK and a directory link named `.modavd-manager.noindex` pointing there. This layout works without `--local-peer`. Manager reports window and game support through `GET /api/info`. Older installations can still start headless.
+
+Release, Canary and macOS checks build both a DMG and a ZIP from the same application. Each job mounts the DMG and extracts the ZIP to check signatures and contents. Published checksums appear in `SHA256SUMS.txt`. Both packages are ad-hoc signed and unnotarized.
 
 All three platforms share `Backend`, `Manager` and `Shell`. The client validates listener ownership, root and `api_version == 1` in `GET /api/info`. It consumes SSE job events and binary screenshots. Reconnecting never replays a write. Show and detach respect `engine_caps.window_show` and `window_detach` respectively. Each falls back to `game_sessions` if omitted by an older Manager. Hiding requires `engine_caps.window_hide`. Welcome screen theme and language, the last selected root and shortcuts live in `~/Library/Application Support/ModAVDFluent`. A connected client uses shared workspace appearance settings.
 
@@ -22,9 +24,9 @@ All three platforms share `Backend`, `Manager` and `Shell`. The client validates
 
 **Keep using PlayCover if you need your current session.** No publisher-supported transfer of sessions or private saves has been verified for these three titles. The client leaves credentials, game containers and original apps untouched.
 
-1. Choose **Add game** on the instance's **Apps** tab. Opening this dialog triggers a scan of `Info.plist` files in direct child apps of PlayCover's Applications directory. Matching uses the bundle identifier. Alternatively, enter the name and exact package of an installed Android game, optionally with an activity such as `/.MainActivity`.
+1. Choose **Add game** on the instance's **Apps** tab. Opening this dialog triggers a scan of `Info.plist` files in direct child apps of PlayCover's Applications directory. Choose a different PlayCover apps folder to scan another location for this session. Canceling keeps your selection. Selecting a folder clears the previous consent and APK choice. Only recognized bundle identifiers are returned. The folder path is never saved. Alternatively, enter the name and exact package of an installed Android game, optionally with an activity such as `/.MainActivity`.
 2. A detected game starts with the separate Android client option unchecked. Switching games clears that choice and any selected APK. If you accept a separate sign-in, obtain the official APK from the publisher and select the local file.
-3. Manual entries and saved shortcuts go directly to the Manager launch endpoint, including system apps. Only adding a PlayCover game queries the package list. For a missing package, a first install requires both `install_new_package` support and an instance with `created_at`. Review the filename, target and package. Use a single APK up to 4 GiB. Symbolic links, mismatched packages and replacement installs are refused. A package name cannot prove publisher identity.
+3. Manual entries and shortcuts also support system apps. To play in a window, FlutterUI sends one `start` job with `launch` and `game: true`. Manager verifies the window before opening the app. Only adding a PlayCover game queries the package list. For a missing package, a first install requires both `install_new_package` support and an instance with `created_at`. Review the filename, target and package. Use a single APK up to 4 GiB. Symbolic links, mismatched packages and replacement installs are refused. A package name cannot prove publisher identity.
 4. The separate **Install APK** action may replace an existing app. A shortcut is saved only after a successful game launch with an instance creation marker. It follows the workspace, slot and creation marker. Remove stale shortcuts in Settings even after deleting the last instance. Removing a shortcut leaves the game installed. Invalid records are skipped when reading shortcuts. The next edit saves only valid records. The client refuses to overwrite an unreadable file.
 
 | Game | PlayCover identifier | Android package |
@@ -93,7 +95,7 @@ PROGRAM="$HOME/Library/Application Support/ModAVD/Manager.noindex"
 (
   set -eu
   : "${MANAGER:?}" "${WORKSPACE:?}" "${DISPLAY_APP:?}"
-  test -f "$WORKSPACE/mas-avd.json"
+  test -d "$WORKSPACE/sdk"
   test ! -e "$WORKSPACE/.modavd-manager.noindex"
   test ! -L "$WORKSPACE/.modavd-manager.noindex"
   umask 077
