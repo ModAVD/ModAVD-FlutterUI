@@ -25,13 +25,13 @@ class DesktopLauncherTest(unittest.TestCase):
             icon = Path("ui/flutter/data/flutter_assets/assets/modavd-icon-256.png")
             (first / icon).parent.mkdir(parents=True)
             (first / icon).touch()
-            (first / "modavd-gui").touch(mode=0o755)
+            (first / "modavd-flutterui").touch(mode=0o755)
             shutil.copy(Path(__file__).with_name("install-desktop.sh"), first)
             run(first)
             if shutil.which("desktop-file-validate"):
                 subprocess.run(["desktop-file-validate", entry], check=True)
             self.assertIn(f"Icon={first / icon}\n", entry.read_text())
-            self.assertIn('ModAVD 100%%/modavd-gui"', entry.read_text())
+            self.assertIn('ModAVD 100%%/modavd-flutterui"', entry.read_text())
             self.assertIn(f"StartupWMClass={entry.stem}\n", entry.read_text())
 
             shutil.copytree(first, second)

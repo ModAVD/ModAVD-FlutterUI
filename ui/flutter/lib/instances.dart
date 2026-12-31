@@ -1,6 +1,13 @@
 part of 'main.dart';
 
 extension InstancePage on ShellState {
+  bool get customResolution => m.info['custom_resolution'] == true;
+
+  Map<String, String> resolutionChoices([Object? current]) => {
+    ...presets.resolutionChoices(current),
+    if (customResolution) '0': strings.custom,
+  };
+
   Map<String, String> get switches => {
     'true': strings.onLabel,
     'false': strings.close,
@@ -667,11 +674,19 @@ extension InstancePage on ShellState {
 
   Future<void> captureInstanceScreenshot(Json x) async {
     final index = x['index'] as int;
+    final page = _paneAbort;
     Uint8List? pixels;
     final ok = await run(() async {
-      pixels = await m.captureManually(index);
+      try {
+        pixels = await runZoned(
+          () => m.captureManually(index),
+          zoneValues: {Backend.pageReadCancellation: page.future},
+        );
+      } on Object {
+        if (!page.isCompleted) rethrow;
+      }
     }, key: 'capture-$index');
-    if (!ok || pixels == null || !mounted) return;
+    if (!ok || page.isCompleted || pixels == null || !mounted) return;
     await showManagerDialog<void>(
       context: context,
       builder: (dialog) => ManagerDialog(
@@ -716,7 +731,10 @@ extension InstancePage on ShellState {
         strings.unsavedAppData,
       );
     } else {
-      await mutate('$route/start');
+      await mutate(
+        '$route/start',
+        body: {if (Platform.isMacOS && x['engine'] == 'next') 'headless': true},
+      );
     }
   }
 
@@ -779,8 +797,10 @@ extension InstancePage on ShellState {
     var windowFps = initialWindowFps;
     final initialHostGpu = normalizeHostGpu(c);
     var hostGpu = initialHostGpu;
+    bool showHostGpu() => identical(session, m.sessionKey) && m.hostGpuVisible;
     final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
     unawaited(m.ensureHostGpus(revalidate: true));
+    final canvas = DisplaySize.fromConfig(c);
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
       [
@@ -796,7 +816,7 @@ extension InstancePage on ShellState {
           strings.resolution,
           number: true,
           initial: val(c['resolution'], '1080'),
-          choices: const {'720': '1280 × 720', '1080': '1920 × 1080'},
+          choices: resolutionChoices(c['resolution']),
         ),
         Field(
           'orientation',
@@ -807,6 +827,24 @@ extension InstancePage on ShellState {
             'portrait': strings.portrait,
           },
         ),
+        if (customResolution) ...[
+          Field(
+            'width',
+            strings.displayWidth,
+            initial: canvas.width,
+            number: true,
+            required: true,
+            visibleWhen: (v) => v['resolution'] == '0',
+          ),
+          Field(
+            'height',
+            strings.displayHeight,
+            initial: canvas.height,
+            number: true,
+            required: true,
+            visibleWhen: (v) => v['resolution'] == '0',
+          ),
+        ],
         Field(
           'dpi',
           strings.density,
@@ -863,6 +901,54 @@ extension InstancePage on ShellState {
           initial: val(item['boss_key']),
           shortcut: true,
         ),
+        if (item['engine'] == 'next' && c['next_translator'] != null)
+          Field(
+            'next_translator',
+            strings.nextTranslator,
+            initial: val(c['next_translator'], 'auto'),
+            choices: {
+              'auto': strings.automatic,
+              'digitalis': 'Digitalis',
+              'google': 'Google',
+            },
+          ),
+        if (item['engine'] == 'next' && c.containsKey('frame_generation')) ...[
+          Field(
+            'frame_generation',
+            strings.frameGeneration,
+            initial: val(c['frame_generation'], 'off'),
+            choices: {
+              'off': strings.close,
+              'fsr': 'FSR',
+              'xess': 'XeSS',
+              'dlss': 'DLSS',
+            },
+          ),
+          Field(
+            'frame_multiplier',
+            strings.frameMultiplier,
+            number: true,
+            initial: val(c['frame_multiplier'], '2'),
+            choices: const {
+              '2': '2×',
+              '3': '3×',
+              '4': '4×',
+              '5': '5×',
+              '6': '6×',
+            },
+          ),
+          Field(
+            'super_resolution',
+            strings.superResolution,
+            initial: val(c['super_resolution'], 'off'),
+            choices: {
+              'off': strings.close,
+              '1080p': '1080p',
+              '1440p': '1440p',
+              '2160p': '2160p',
+            },
+          ),
+        ],
         if (m.root['regional_supported'] == true) ...[
           Field(
             'language',
@@ -878,86 +964,83 @@ extension InstancePage on ShellState {
           ),
         ],
       ],
-      performance: (update) {
-        final showHostGpu = m.hostGpuVisible;
-        return PerformancePicker(
-          mode: selectedMode,
-          selected: tuned,
-          limits: limits,
-          fpsInvalid: fpsInvalid && !repairFps,
-          onMode: (value) => update(() {
-            selectedMode = value;
-            if (value == PerformanceMode.recommended) tuned = recommended;
-            if (value == PerformanceMode.light) tuned = light;
-            if (fpsInvalid && value != PerformanceMode.custom) {
-              repairFps = true;
-            }
-          }),
-          onFpsSelected: () => repairFps = fpsInvalid,
-          onTune: (value) => update(() => tuned = value),
-          layerReadout: item['engine'] != 'next' || item['booted'] != true
-              ? null
-              : LayerReadout(
-                  key: ObjectKey(target),
-                  read: () async {
-                    bool sameInstance() =>
-                        mounted &&
-                        m.live &&
-                        !m.expired &&
-                        chosen == index &&
-                        target.matches(
-                          m.sessionKey,
-                          m.instances
-                              .where((row) => row['index'] == index)
-                              .firstOrNull,
-                          sameProcess: true,
-                        );
-                    if (!sameInstance()) throw Problem(strings.instanceChanged);
-                    final data = await runZoned(
-                      () => backend.get('$route/layer-fps'),
-                      zoneValues: {
-                        Backend.pageReadCancellation: _paneAbort.future,
-                      },
-                    );
-                    if (!sameInstance()) throw Problem(strings.instanceChanged);
-                    return data;
-                  },
-                ),
-          windowFps: windowFps,
-          onWindowFps: (value) => update(() => windowFps = value),
-          smartMemory: smartMemory,
-          onSmartMemory: (value) => update(() => smartMemory = value),
-          advanced: device == null && !showHostGpu
-              ? null
-              : (row) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (device != null)
-                      DeviceOptionsPanel(
-                        key: ObjectKey(target),
-                        read: () => runZoned(
-                          () => backend.get('$route/device-options'),
-                          zoneValues: {
-                            Backend.pageReadCancellation: _paneAbort.future,
-                          },
-                        ),
-                        draft: device,
-                        update: update,
-                        row: row,
+      performance: (update) => PerformancePicker(
+        mode: selectedMode,
+        selected: tuned,
+        limits: limits,
+        fpsInvalid: fpsInvalid && !repairFps,
+        onMode: (value) => update(() {
+          selectedMode = value;
+          if (value == PerformanceMode.recommended) tuned = recommended;
+          if (value == PerformanceMode.light) tuned = light;
+          if (fpsInvalid && value != PerformanceMode.custom) {
+            repairFps = true;
+          }
+        }),
+        onFpsSelected: () => repairFps = fpsInvalid,
+        onTune: (value) => update(() => tuned = value),
+        layerReadout: item['engine'] != 'next' || item['booted'] != true
+            ? null
+            : LayerReadout(
+                key: ObjectKey(target),
+                read: () async {
+                  bool sameInstance() =>
+                      mounted &&
+                      m.live &&
+                      !m.expired &&
+                      chosen == index &&
+                      target.matches(
+                        m.sessionKey,
+                        m.instances
+                            .where((row) => row['index'] == index)
+                            .firstOrNull,
+                        sameProcess: true,
+                      );
+                  if (!sameInstance()) throw Problem(strings.instanceChanged);
+                  final data = await runZoned(
+                    () => backend.get('$route/layer-fps'),
+                    zoneValues: {
+                      Backend.pageReadCancellation: _paneAbort.future,
+                    },
+                  );
+                  if (!sameInstance()) throw Problem(strings.instanceChanged);
+                  return data;
+                },
+              ),
+        windowFps: windowFps,
+        onWindowFps: (value) => update(() => windowFps = value),
+        smartMemory: smartMemory,
+        onSmartMemory: (value) => update(() => smartMemory = value),
+        advanced: device == null && !showHostGpu()
+            ? null
+            : (row) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (device != null)
+                    DeviceOptionsPanel(
+                      key: ObjectKey(target),
+                      read: () => runZoned(
+                        () => backend.get('$route/device-options'),
+                        zoneValues: {
+                          Backend.pageReadCancellation: _paneAbort.future,
+                        },
                       ),
-                    if (showHostGpu)
-                      HostGpuSetting(
-                        row: row,
-                        manager: m,
-                        selected: hostGpu,
-                        onChanged: (value) => update(() => hostGpu = value),
-                        onRetry: () =>
-                            unawaited(m.ensureHostGpus(revalidate: true)),
-                      ),
-                  ],
-                ),
-        );
-      },
+                      draft: device,
+                      update: update,
+                      row: row,
+                    ),
+                  if (showHostGpu())
+                    HostGpuSetting(
+                      row: row,
+                      manager: m,
+                      selected: hostGpu,
+                      onChanged: (value) => update(() => hostGpu = value),
+                      onRetry: () =>
+                          unawaited(m.ensureHostGpus(revalidate: true)),
+                    ),
+                ],
+              ),
+      ),
       performanceChanges: () => {
         ...?device?.changes,
         if (tuned.cpu != original.cpu) 'cpu': tuned.cpu,
@@ -967,12 +1050,13 @@ extension InstancePage on ShellState {
           'show_window_fps': windowFps,
         if (smartMemory != null && smartMemory != initialSmartMemory)
           'smart_memory_optimization': smartMemory,
-        if (hostGpu != initialHostGpu) 'host_gpu': hostGpu,
+        if (hostGpu != initialHostGpu && showHostGpu()) 'host_gpu': hostGpu,
       },
       wide: true,
       changes: true,
       inline: true,
-      beforeFinish: (values) => run(() async {
+      beforeFinish: (changes) => run(() async {
+        final values = canvas.patch(changes);
         if (!m.live ||
             m.expired ||
             m.sessionKey != session ||
@@ -1015,8 +1099,9 @@ extension InstancePage on ShellState {
           notice(strings.refreshIncomplete, failure: true);
         }
       }, key: 'save-instance'),
-      validate: (v) =>
-          v['data_partition_gb'] != null && v['data_disk_auto'] == true
+      validate: (v) => canvas.edit(v)?.valid == false
+          ? strings.displaySizeHint
+          : v['data_partition_gb'] != null && v['data_disk_auto'] == true
           ? strings.incompatibleDiskOptions
           : performanceError(
               strings,

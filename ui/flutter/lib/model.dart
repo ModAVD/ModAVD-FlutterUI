@@ -13,16 +13,17 @@ export 'application/manager_actions.dart';
 import 'domain/manager_launch.dart';
 import 'domain/manager_update.dart';
 import 'domain/instance_state.dart';
-import 'domain/jobs.dart';
 import 'domain/host_gpu.dart';
+import 'domain/jobs.dart';
+import 'transport/view_preference.dart';
 export 'domain/engine_resources.dart';
 export 'domain/host_gpu.dart';
 export 'domain/jobs.dart';
 export 'domain/proxy_state.dart';
 export 'domain/instance_state.dart';
 
-/// Read-only snapshot of the existing Go per-user preferences. No frontend
-/// theme or language setting is stored on disk.
+/// The connected manager owns its per-user settings. The disconnected
+/// welcome screen can have its own client-only defaults.
 typedef UiPreferences = ({
   String? theme,
   String? languageChoice,
@@ -37,22 +38,70 @@ const UiPreferences emptyUiPreferences = (
 );
 
 class Manager extends ChangeNotifier implements GallerySource {
-  Manager({bool managed = false})
-    : this.forLaunch(
-        managed ? ManagerLaunch.managed : ManagerLaunch.diagnostics,
-      );
-  Manager.forLaunch(this.entry) : _openBackend = Backend.new;
+  Manager({
+    ManagerLaunch launch = const ManagerLaunch(),
+    Backend Function(Session)? openBackend,
+    Future<Session?> Function(String root)? reopenSession,
+    Duration? reconnectTimeout,
+    Duration? reconnectPollInterval,
+  }) : entry = launch,
+       _openBackend = openBackend ?? Backend.new,
+       _reopenSession = reopenSession ?? Session.findForRoot,
+       _reconnectTimeout = reconnectTimeout ?? const Duration(minutes: 3),
+       _reconnectPollInterval =
+           reconnectPollInterval ?? const Duration(seconds: 2);
+
+  Manager.forLaunch(this.entry)
+    : _openBackend = Backend.new,
+      _reopenSession = Session.findForRoot,
+      _reconnectTimeout = const Duration(minutes: 3),
+      _reconnectPollInterval = const Duration(seconds: 2);
+
   @visibleForTesting
-  Manager.withTransport(this._openBackend) : entry = ManagerLaunch.diagnostics;
+  Manager.withTransport(
+    this._openBackend, {
+    Future<Session?> Function(String root)? reopenSession,
+    Duration? reconnectTimeout,
+    Duration? reconnectPollInterval,
+  }) : entry = const ManagerLaunch(),
+       _reopenSession = reopenSession ?? ((_) async => null),
+       _reconnectTimeout = reconnectTimeout ?? const Duration(seconds: 1),
+       _reconnectPollInterval =
+           reconnectPollInterval ?? const Duration(milliseconds: 50);
+
+  ClientFiles? welcomeFiles;
+
+  void loadWelcome(ClientFiles files) {
+    welcomeFiles = files;
+    final saved = files.appearance();
+    uiPreferences.value = (
+      theme: saved.theme,
+      languageChoice: saved.language,
+      language: saved.language,
+      systemLanguage: null,
+    );
+  }
 
   final Backend Function(Session) _openBackend;
+  final Future<Session?> Function(String root) _reopenSession;
+  final Duration _reconnectTimeout;
+  final Duration _reconnectPollInterval;
   final ManagerLaunch entry;
-  bool get managed => entry == ManagerLaunch.managed;
   Backend? _api;
   Backend get api =>
       _api ?? (throw const Problem.local(ManagerFault.connectFirst));
   @override
   Object get sessionKey => _api ?? this;
+
+  // On macOS the Manager advertises this only for a configured NextDisplay.
+  bool get gameSessions => info['game_sessions'] == true;
+
+  // Older Managers only advertise game_sessions. Respect per-instance
+  // restrictions when the Manager also supplies them.
+  bool canShowWindow(Json row) =>
+      gameSessions && obj(row['engine_caps'])['window_show'] != false;
+  bool canDetachWindow(Json row) =>
+      gameSessions && obj(row['engine_caps'])['window_detach'] != false;
 
   ManagerActions get actions {
     final epoch = _epoch;
@@ -102,6 +151,8 @@ class Manager extends ChangeNotifier implements GallerySource {
       hostGpuSupported && !_hostGpuUnsupported && hostGpus?.supported != false;
   @override
   String get installationRoot => val(root['root']);
+  String? get connectedRoot => _connectedRoot;
+  String? _connectedRoot;
   bool get connected => _api != null;
   bool connecting = false, expired = false;
   @override
@@ -295,6 +346,8 @@ class Manager extends ChangeNotifier implements GallerySource {
     _stopFeed();
     _api?.close();
     _api = null;
+    _connectedRoot = null;
+    if (welcomeFiles case final files?) loadWelcome(files);
     live = expired = connecting = false;
     issue = null;
     info = {};
@@ -345,15 +398,21 @@ class Manager extends ChangeNotifier implements GallerySource {
     return rows(value);
   }
 
-  Future<void> connect(String path, {bool launch = false}) async {
-    if (!entry.permitsManualConnection) {
-      throw const Problem.local(ManagerFault.packageEntryOnly);
-    }
-    await _connect(() => Session.open(path, launch: launch));
-  }
+  Future<void> connect(String path, {bool launch = true}) =>
+      _connect(() => Session.open(path, launch: launch));
 
-  Future<void> connectManaged(Future<Session> Function() open) =>
+  Future<void> connectSession(Future<Session> Function() open) =>
       _connect(open);
+
+  /// Relaunches and reconnects to the last connected installation root after
+  /// a session timeout or manual manager exit.
+  Future<void> reconnectCurrent({bool launch = true}) async {
+    final target = _connectedRoot;
+    if (target == null || target.isEmpty) {
+      throw const Problem.local(ManagerFault.connectFirst);
+    }
+    await connect(target, launch: launch);
+  }
 
   Future<void> _connect(Future<Session> Function() open) async {
     disconnect();
@@ -362,7 +421,8 @@ class Manager extends ChangeNotifier implements GallerySource {
     notifyListeners();
     Backend? b;
     try {
-      b = _openBackend(await open());
+      final session = await open();
+      b = _openBackend(session);
       final header = await b.handshake();
       final list = await b.get('/instances');
       final task = await b.get('/jobs');
@@ -373,6 +433,7 @@ class Manager extends ChangeNotifier implements GallerySource {
       final initialInstances = _snapshot(list, 'instances');
       final initialJobs = _snapshot(task, 'jobs');
       _api = b;
+      _connectedRoot = session.root;
       await refreshUiPreferences();
       if (epoch != _epoch || _api != b) return;
       info = header;
@@ -425,11 +486,11 @@ class Manager extends ChangeNotifier implements GallerySource {
     if (first) {
       hostGpuLoading = true;
       hostGpuIssue = null;
-      notifyListeners();
     }
     _hostGpuCheckedAt = DateTime.now();
     final request = _loadHostGpus(backend, epoch);
     _hostGpuRefresh = request;
+    if (first) notifyListeners(explorer: false);
     return request;
   }
 
@@ -470,7 +531,7 @@ class Manager extends ChangeNotifier implements GallerySource {
       if (_hostGpuCurrent(backend, epoch)) {
         hostGpuLoading = false;
         _hostGpuRefresh = null;
-        notifyListeners();
+        notifyListeners(explorer: false);
       }
     }
   }
@@ -505,6 +566,51 @@ class Manager extends ChangeNotifier implements GallerySource {
     if (changed && publish && !_viewSuspended) notifyListeners();
   }
 
+  /// Observe an accepted job on this session. Leaving the page abandons only
+  /// the wait, never the server's job. A terminal event may precede HTTP 202.
+  Future<JobSnapshot> waitForJob(
+    JobSnapshot task, {
+    required Future<void> cancel,
+    Duration timeout = const Duration(minutes: 15),
+  }) async {
+    final epoch = _epoch;
+    final owner = sessionKey;
+    final done = Completer<JobSnapshot>();
+    void stop() {
+      if (!done.isCompleted) {
+        done.completeError(
+          const Problem.local(ManagerFault.instanceTargetChanged),
+        );
+      }
+    }
+
+    void update() {
+      if (done.isCompleted) return;
+      if (epoch != _epoch ||
+          !identical(owner, sessionKey) ||
+          !live ||
+          expired) {
+        return stop();
+      }
+      final row = jobs.where((j) => j['id'] == task.id).firstOrNull;
+      final latest = row == null ? task : JobSnapshot(row);
+      if (latest.kind != task.kind || latest.instance != task.instance) {
+        return stop();
+      }
+      if (!latest.active) done.complete(latest);
+    }
+
+    final cancellation = cancel.asStream().listen((_) => stop());
+    addListener(update);
+    try {
+      update();
+      return await done.future.timeout(timeout);
+    } finally {
+      removeListener(update);
+      await cancellation.cancel();
+    }
+  }
+
   JobSnapshot saveJob(Json job, {JobSource source = JobSource.acceptance}) {
     if (source == JobSource.event) {
       final slot = JobLedger.progressSlot(jobs, job);
@@ -520,6 +626,7 @@ class Manager extends ChangeNotifier implements GallerySource {
               'update',
               'playstore-import',
               'ksu-import',
+              'framegen-fetch',
             }.contains(job['kind']),
           );
         }
@@ -538,12 +645,66 @@ class Manager extends ChangeNotifier implements GallerySource {
     return effective;
   }
 
+  /// Attempts to re-discover the manager state file (`ui-*.json`) after a
+  /// disconnect, 401/403, or manager update restart (API v1 step 4).
+  /// Never automatically relaunches the manager so a user-initiated exit is
+  /// respected; returns the swapped [Backend] on success or null on timeout.
+  Future<Backend?> _rediscoverBackend(
+    int epoch,
+    int id,
+    Future<void> abort,
+  ) async {
+    final targetRoot = _connectedRoot;
+    if (targetRoot == null || targetRoot.isEmpty) return null;
+    final deadline = DateTime.now().add(_reconnectTimeout);
+    bool current() => epoch == _epoch && id == _feedEpoch;
+
+    while (current() && DateTime.now().isBefore(deadline)) {
+      try {
+        final nextSession = await _reopenSession(targetRoot);
+        if (!current()) return null;
+        if (nextSession != null) {
+          final candidate = _openBackend(nextSession);
+          try {
+            final header = await candidate.handshake();
+            if (!current()) {
+              candidate.close();
+              return null;
+            }
+            final previous = _api;
+            _resetHostGpus();
+            _api = candidate;
+            info = header;
+            expired = false;
+            previous?.close();
+            return candidate;
+          } catch (_) {
+            candidate.close();
+          }
+        }
+      } catch (_) {
+        // State file may not be ready yet during an update handoff.
+      }
+      if (!current()) return null;
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) break;
+      final wait = remaining < _reconnectPollInterval
+          ? remaining
+          : _reconnectPollInterval;
+      await Future.any([abort, Future<void>.delayed(wait)]);
+    }
+    return null;
+  }
+
   Future<void> _stream(Backend b, int epoch, int id, Future<void> abort) async {
+    var active = b;
     var delay = 1;
     bool current() => epoch == _epoch && id == _feedEpoch;
     while (current()) {
+      var sessionLost = false;
+      Object? lastError;
       try {
-        await for (final e in b.events(abort: abort)) {
+        await for (final e in active.events(abort: abort)) {
           if (!current()) return;
           switch (e.name) {
             case 'connected':
@@ -556,6 +717,7 @@ class Manager extends ChangeNotifier implements GallerySource {
               ]);
               if (!current()) return;
               live = true;
+              expired = false;
               issue = null;
             case 'instances':
               _listSeq++;
@@ -590,22 +752,70 @@ class Manager extends ChangeNotifier implements GallerySource {
         }
       } catch (e) {
         if (!current()) return;
-        if (e is Problem && [401, 403].contains(e.status)) {
-          _abortFeed = null;
-          live = false;
-          expired = true;
-          issue = e;
-          if (!_viewSuspended) notifyListeners();
-          return;
+        lastError = e;
+        if (e is Problem &&
+            ([401, 403].contains(e.status) ||
+                e.fault == ManagerFault.managerChanged ||
+                e.fault == ManagerFault.sessionExpired)) {
+          sessionLost = true;
         }
       }
       if (!current()) return;
       live = false;
       issue = Problem.reconnecting(delay);
       if (!_viewSuspended) notifyListeners();
+
+      if (sessionLost) {
+        // Per API v1 step 4: re-read ui-*.json for the same root to pick up
+        // a new port/token (for example after an update restart).
+        final replacement = await _rediscoverBackend(epoch, id, abort);
+        if (!current()) return;
+        if (replacement != null) {
+          active = replacement;
+          delay = 1;
+          continue;
+        }
+        _abortFeed = null;
+        live = false;
+        expired = true;
+        issue =
+            lastError ?? const Problem.local(ManagerFault.sessionExpired, 401);
+        if (!_viewSuspended) notifyListeners();
+        return;
+      }
+
       await Future.any([abort, Future<void>.delayed(Duration(seconds: delay))]);
       if (!current()) return;
-      // Support old servers without events, never replay mutations.
+      // If the manager restarted with a new port/token while we were offline,
+      // check ui-*.json before retrying the old backend.
+      try {
+        final nextSession = _connectedRoot == null
+            ? null
+            : await _reopenSession(_connectedRoot!);
+        if (!current()) return;
+        if (nextSession != null &&
+            (nextSession.port != active.session.port ||
+                nextSession.pid != active.session.pid)) {
+          final candidate = _openBackend(nextSession);
+          try {
+            final header = await candidate.handshake();
+            if (!current()) {
+              candidate.close();
+              return;
+            }
+            final previous = _api;
+            _resetHostGpus();
+            _api = candidate;
+            active = candidate;
+            info = header;
+            previous?.close();
+            delay = 1;
+            continue;
+          } catch (_) {
+            candidate.close();
+          }
+        }
+      } catch (_) {}
       try {
         await refresh();
       } catch (_) {}

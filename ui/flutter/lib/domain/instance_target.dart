@@ -1,5 +1,5 @@
-import 'instance_state.dart';
 import 'host_gpu.dart';
+import 'instance_state.dart';
 import 'values.dart';
 
 /// An index can be reused. Bind an edit to the session and instance the user saw.
@@ -17,10 +17,11 @@ final class InstanceTarget {
     val(row['name']),
     val(row['title']),
     val(row['path']),
+    row['created_at'],
     val(row['engine'], 'classic'),
   );
   static Record _processOf(Json row) =>
-      (row['pid'], row['started_at_ms'], row['started_at']);
+      (row['pid'], row['started_at_ms'], row['started_at'], row['serial']);
 
   bool matches(Object current, Json? row, {bool sameProcess = false}) =>
       identical(current, session) &&
@@ -37,11 +38,17 @@ bool settingsConflict(Json original, Json current, Iterable<String> changed) {
     return switch (name) {
       'title' || 'boss_key' => row[name],
       'language' || 'time_zone' => obj(row['regional'])[name],
+      'resolution' ||
+      'width' ||
+      'height' => (config['resolution'], config['width'], config['height']),
       'dpi' => config['dpi_setting'],
       'smart_memory_optimization' => smartMemorySetting(row),
       'fps' => (config['fps'], config['fps_invalid'] == true),
-      'host_gpu' => normalizeHostGpu(config),
       'device_profile' => val(config['device_profile'], 'default'),
+      'host_gpu' => normalizeHostGpu(config),
+      'next_translator' => val(config['next_translator'], 'auto'),
+      'frame_generation' => val(config['frame_generation'], 'off'),
+      'super_resolution' => val(config['super_resolution'], 'off'),
       'data_partition_gb' || 'data_disk_auto' => (
         config['data_disk_mode'],
         config['data_partition_gb'],
@@ -52,3 +59,12 @@ bool settingsConflict(Json original, Json current, Iterable<String> changed) {
 
   return changed.any((key) => field(original, key) != field(current, key));
 }
+
+/// Preserve a CLI-provided resolution in the common editor. The form
+/// compares the original value and submits only fields the user changed.
+Map<String, String> resolutionChoices(Object? current) => {
+  '720': '1280 × 720',
+  '1080': '1920 × 1080',
+  if (current is int && current > 0 && current != 720 && current != 1080)
+    '$current': '${current}p',
+};

@@ -23,7 +23,6 @@ void main() {
           {'key': 'vk:blank', 'name': '   '},
           {'key': 'vk:second', 'name': 'Second GPU'},
         ],
-        'warning': '  one adapter was skipped  ',
       });
       expect(catalog, isNotNull);
       expect(catalog!.supported, isTrue);
@@ -35,24 +34,31 @@ void main() {
         'First GPU',
         'Second GPU',
       ]);
-      expect(catalog.warning, 'one adapter was skipped');
+      expect(catalog.error, isEmpty);
+
+      final failed = HostGpuCatalog.read({
+        'supported': true,
+        'devices': [],
+        'error': '  probe failed  ',
+      });
+      expect(failed!.error, 'probe failed');
 
       final empty = HostGpuCatalog.read({'supported': true, 'devices': []});
-      expect(empty!.warning, isEmpty);
+      expect(empty!.error, isEmpty);
       expect(empty.devices, isEmpty);
       final unsupported = HostGpuCatalog.read({
         'supported': false,
         'devices': [],
-        'warning': 12,
+        'error': 12,
       });
       expect(unsupported!.supported, isFalse);
-      expect(unsupported.warning, isEmpty);
+      expect(unsupported.error, isEmpty);
       expect(
         HostGpuCatalog.read({
           'supported': true,
           'devices': [],
-          'warning': '   ',
-        })!.warning,
+          'error': '   ',
+        })!.error,
         isEmpty,
       );
     },

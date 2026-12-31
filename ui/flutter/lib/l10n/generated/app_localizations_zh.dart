@@ -311,6 +311,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get displayAndStorage => '显示与数据盘';
 
   @override
+  String get displayWidth => '宽度';
+
+  @override
+  String get displayHeight => '高度';
+
+  @override
+  String get displaySizeHint => '宽高须为 160 到 4096 的偶数，宽度不能小于高度。竖屏请修改方向。';
+
+  @override
   String get resolution => '分辨率';
 
   @override
@@ -1153,7 +1162,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String selectInstallHint(String executable) {
-    return '仅用于诊断提供本机会话文件的旧版管理器。使用 Flutter 整包时，请直接打开安装目录里的 $executable。';
+    return '请选择可信的 ModAVD 工作区，目录中应包含 sdk。点击「启动并连接」会启动该工作区的 $executable 管理服务。';
   }
 
   @override
@@ -1174,7 +1183,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connectExisting => '连接已运行的服务';
 
   @override
-  String get localSessionHint => '仅连接本机协议 2 服务。断开后不保存会话凭据。';
+  String get localSessionHint =>
+      '仅连接本机 ModAVDManager 标准化 HTTP API v1 服务。断开后不保存会话凭据。';
 
   @override
   String get collapseSidebar => '收起侧边栏';
@@ -1856,7 +1866,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importGame => '导入游戏';
 
   @override
-  String get managerUpdate => '管理器更新';
+  String get managerUpdate => 'ModAVD 整包更新';
 
   @override
   String get android17Image => 'Android 17 系统镜像';
@@ -1982,7 +1992,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get acceptAndDownload => '接受并下载';
+  String get acceptAndDownload => '同意并下载';
 
   @override
   String get storage => '存储';
@@ -2173,7 +2183,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String managerProtocol(String root, String protocol) {
-    return '$root    ·    协议 $protocol';
+    return '$root    ·    API v$protocol';
   }
 
   @override
@@ -2459,6 +2469,62 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showWindowFpsHint => '在模拟器窗口左上角显示安卓画面的实际帧率，下次打开窗口时生效。';
 
   @override
+  String get flutterUiClient => 'ModAVD FlutterUI';
+
+  @override
+  String flutterUiVersion(String version) {
+    return 'FlutterUI 客户端 v$version';
+  }
+
+  @override
+  String get flutterUiUpdateHint =>
+      '独立桌面前端。可从 GitHub Releases 检查 FlutterUI 自身更新。';
+
+  @override
+  String flutterUiUpdateAvailable(String tag) {
+    return '发现新版 FlutterUI：$tag';
+  }
+
+  @override
+  String get flutterUiUpToDate => 'FlutterUI 已是最新版本。';
+
+  @override
+  String get openDownloadPage => '打开下载页';
+
+  @override
+  String get updateReleaseChannel => '更新通道';
+
+  @override
+  String get updateReleaseChannelHint => '选择正式版，或提前接收预览版更新。';
+
+  @override
+  String get releaseChannelStable => '正式版';
+
+  @override
+  String get releaseChannelBeta => '预览版';
+
+  @override
+  String get updateProxy => '更新代理';
+
+  @override
+  String get updateProxyHint => '仅用于 ModAVD 更新下载的代理地址，留空则恢复自动模式。';
+
+  @override
+  String get githubMirror => 'GitHub 镜像';
+
+  @override
+  String get githubMirrorHint => '自定义 GitHub 下载镜像地址，留空则恢复自动选择。';
+
+  @override
+  String get restoreAutomatic => '恢复自动';
+
+  @override
+  String get usageStatistics => '使用统计';
+
+  @override
+  String get usageStatisticsHint => '开机后上报匿名使用统计，帮助改进 ModAVD 兼容性。';
+
+  @override
   String get hostGpu => '宿主机显卡';
 
   @override
@@ -2471,8 +2537,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostGpuNone => '未检测到可用的宿主机物理显卡。';
 
   @override
-  String hostGpuProbeFailed(String warning) {
-    return '无法读取宿主机显卡：$warning';
+  String hostGpuProbeFailed(String error) {
+    return '无法读取宿主机显卡：$error';
   }
 
   @override
@@ -2480,4 +2546,203 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hostGpuSavedUnavailable => '已保存的显卡（当前不可用）';
+
+  @override
+  String get nextTranslator => 'ARM 转译层';
+
+  @override
+  String get frameGeneration => '补帧（实验）';
+
+  @override
+  String get frameMultiplier => '补帧倍率';
+
+  @override
+  String get superResolution => '超分辨率（实验）';
+
+  @override
+  String get frameGenerationComponents => '补帧组件（实验）';
+
+  @override
+  String get uninstall => '卸载';
+
+  @override
+  String get removed => '已卸载';
+
+  @override
+  String frameGenLicenseTitle(String name) {
+    return '$name 许可协议';
+  }
+
+  @override
+  String removeFrameGenTitle(String name) {
+    return '卸载 $name';
+  }
+
+  @override
+  String removeFrameGenWarning(String name) {
+    return '确认删除已下载的 $name 运行库？如有模拟器窗口正在使用，请先关闭窗口。';
+  }
+
+  @override
+  String get nextMacWelcomeAppearance => '这里的设置只用于欢迎页。连接后使用工作区的外观与语言。';
+
+  @override
+  String get nextMacChooseWorkspace => '选择工作区';
+
+  @override
+  String get nextMacUnavailable => '未找到可用的工作区。请重新选择包含 mas-avd.json 的可信目录。';
+
+  @override
+  String get nextMacPorts => '实例端口不可用，请检查工作区的端口配置。';
+
+  @override
+  String get nextMacTimeout => '等待超时。操作可能仍在进行，请刷新后再试。';
+
+  @override
+  String get nextMacSettingsError => '未能打开 Android 设置，请检查实例状态。';
+
+  @override
+  String get nextMacGameError => '游戏未启动。请检查 Android 包名、启动页和安装状态。';
+
+  @override
+  String get nextMacWrongPackage => '所选 APK 与游戏包名不符，未安装。';
+
+  @override
+  String get nextMacExistsPackage => '游戏已安装，未覆盖。请重新打开游戏。';
+
+  @override
+  String get nextMacApkError => '请选择不超过 4 GiB 的本地单个 APK 文件，不支持符号链接。';
+
+  @override
+  String get nextMacQuery => '无法确认游戏安装状态，已停止安装。请检查实例后重试。';
+
+  @override
+  String get nextMacNeedsInstall => '未找到游戏。请重新添加并选择官方 Android APK。';
+
+  @override
+  String get nextMacUnsupported => '当前实例或管理器不支持这项操作。';
+
+  @override
+  String get nextMacExportError => '导出失败。请确认实例已开机，选择可写且不含空格或特殊符号的目录。';
+
+  @override
+  String get nextMacExists => '同名连接已存在，请选择其他目录。';
+
+  @override
+  String get nextMacPreferences => '未能读写本机偏好或快捷方式，请检查应用支持目录的权限。';
+
+  @override
+  String get nextMacFailed => '操作未完成，请刷新后检查实例状态。';
+
+  @override
+  String get nextMacHeadless => '无头启动';
+
+  @override
+  String get nextMacOpenWindow => '打开窗口';
+
+  @override
+  String get nextMacShow => '显示窗口';
+
+  @override
+  String get nextMacHide => '隐藏窗口';
+
+  @override
+  String get nextMacDetach => '分离窗口';
+
+  @override
+  String get nextMacAndroid => 'Android 设置';
+
+  @override
+  String get nextMacNewWindow => '启动并打开窗口';
+
+  @override
+  String get nextMacInstallWarning =>
+      '普通安装可能覆盖同名应用。请确认文件来源和目标实例。添加 PlayCover 游戏时请使用“添加游戏”。';
+
+  @override
+  String get nextMacGames => '游戏';
+
+  @override
+  String get nextMacAddGame => '添加游戏';
+
+  @override
+  String get nextMacStartingGame => '正在检查并启动游戏…';
+
+  @override
+  String get nextMacLegacy => '原实例已移除或重建。快捷方式不会转交给复用该编号的新实例。';
+
+  @override
+  String get nextMacRemoveGame => '移除快捷方式';
+
+  @override
+  String get nextMacInstalled => '已安装的安卓游戏';
+
+  @override
+  String get nextMacPackage => '包名或包名/启动页';
+
+  @override
+  String get nextMacGameName => '游戏名称';
+
+  @override
+  String get nextMacNoPlayCover => '未发现可识别的 PlayCover 游戏。仍可添加已安装的安卓游戏。';
+
+  @override
+  String get nextMacArknights => '明日方舟';
+
+  @override
+  String get nextMacEndfield => '明日方舟：终末地';
+
+  @override
+  String get nextMacReverse => '重返未来：1999';
+
+  @override
+  String get nextMacKeepSession => '保留 PlayCover 当前会话';
+
+  @override
+  String get nextMacSessionHint =>
+      '暂未确认有官方免登录迁移方式。当前会话和本地存档将保留在 PlayCover，ModAVD 不会读取或复制它们。';
+
+  @override
+  String get nextMacConsent => '我选择使用独立的安卓客户端，接受重新登录';
+
+  @override
+  String get nextMacCheckGame =>
+      '已安装则直接打开。缺少游戏时，只会按包名首次安装你选择的 APK。请从游戏官网获取文件，包名不能证明发布者身份。';
+
+  @override
+  String get nextMacOfficial => '游戏官网';
+
+  @override
+  String get nextMacApk => '选择本地 APK';
+
+  @override
+  String get nextMacClearApk => '取消选择';
+
+  @override
+  String get nextMacPlay => '添加并启动';
+
+  @override
+  String get nextMacMaa => 'Maa 连接';
+
+  @override
+  String get nextMacExport => '导出连接';
+
+  @override
+  String get nextMacMaaTip =>
+      '为 maa-cli、MaaEnd 和 M9A 生成仅供本机使用的连接。只把 ADB 交给可信工具。';
+
+  @override
+  String get nextMacCopyAdb => '复制 ADB 路径';
+
+  @override
+  String get nextMacCopySerial => '复制序列号';
+
+  @override
+  String get nextMacMaaHelp =>
+      '将同名 JSON 放入 maa-cli 的 profiles 目录。MaaEnd 和 M9A 可新建 ADB 控制器并填写下方两项。MaaFramework.json 仅供对照。';
+
+  @override
+  String nextMacInstance(String name) {
+    return '目标实例为 $name';
+  }
 }

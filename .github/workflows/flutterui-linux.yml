@@ -1,9 +1,10 @@
-name: FlutterUI Linux preview
+name: FlutterUI Linux
 on:
   push:
-    branches: [main, flutterui-integration]
+    branches: [main]
   pull_request:
-    branches: [main, flutterui-integration]
+    branches: [main]
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -14,35 +15,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  build-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libstdc++-12-dev
+            libgtk-3-dev liblzma-dev libstdc++-12-dev desktop-file-utils
       - name: Set dependency cache paths
         run: |
+          cat scripts/flutter-sdk.env >> "$GITHUB_ENV"
           echo "FLUTTER_SDK_PATH=$RUNNER_TEMP/flutter-sdk" >> "$GITHUB_ENV"
           echo "PUB_CACHE=$RUNNER_TEMP/flutter-pub-cache" >> "$GITHUB_ENV"
       - name: Cache Flutter SDK and engine
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.FLUTTER_SDK_PATH }}
           key: flutter-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_REVISION }}
       - name: Cache Dart packages
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PUB_CACHE }}
           key: flutter-pub-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_REVISION }}-${{ hashFiles('ui/flutter/pubspec.lock') }}
@@ -51,7 +48,7 @@ jobs:
           sdk="$FLUTTER_SDK_PATH"
           if [ ! -d "$sdk/.git" ]; then
             git init "$sdk"
-            git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git refs/tags/3.50.2:refs/tags/3.50.2
+            git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git "refs/tags/${FLUTTER_VERSION}:refs/tags/${FLUTTER_VERSION}"
             git -C "$sdk" checkout --detach FETCH_HEAD
           fi
           revision="$(git -C "$sdk" rev-parse HEAD)"
@@ -60,22 +57,17 @@ jobs:
             exit 1
           fi
           echo "$sdk/bin" >> "$GITHUB_PATH"
-      - name: Check Flutter frontend
+      - name: Analyze and test Flutter frontend
         working-directory: ui/flutter
         run: |
           flutter config --no-analytics --enable-linux-desktop
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
-      - name: Run the full Flutter test suite
-        working-directory: ui/flutter
-        run: flutter test --no-pub --concurrency=4
-      - name: Test and build Linux manager
+          flutter test --no-pub --concurrency=4
+      - name: Test desktop installer and build standalone Linux FlutterUI
         run: |
           python3 -I scripts/test_install_desktop.py
-          python3 -B -I -m unittest discover -s tests/linux
-          go test -run '^(TestLinux|TestPackageUpdateHTTP)' ./internal/update ./internal/ui
-          go test -tags modavd_flutter ./cmd/modavd-gui
-          ./build.sh flutter
+          ./build.sh
           tar -czf out/ModAVD-FlutterUI-linux-x64.tar.gz -C out/flutter-linux-x64 .
       - name: Upload Linux Flutter bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

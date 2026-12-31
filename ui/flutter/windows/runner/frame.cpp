@@ -2,7 +2,6 @@
 // resize frame, native caption drag, system menu and snap target stay Win32.
 #include <windows.h>
 #include <shellapi.h>
-#include <tlhelp32.h>
 #include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -20,6 +19,8 @@
 #include <flutter_windows.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
+
+#include "resource.h"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1
 #define DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 19
@@ -47,6 +48,78 @@ constexpr DWORD kDwmWcRound = 2;
 constexpr DWORD kDwmSbtNone = 1;
 constexpr DWORD kDwmSbtMainWindow = 2;
 constexpr DWORD kDwmSbtTransientWindow = 3;
+constexpr UINT kTrayCallbackMsg = WM_APP + 101;
+constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayMenuShow = 1001;
+constexpr UINT kTrayMenuExit = 1002;
+
+bool tray_installed = false;
+UINT taskbar_created_msg = 0;
+HWND tray_hwnd = nullptr;
+
+void AddTrayIcon(HWND hwnd) {
+  if (!hwnd) return;
+  NOTIFYICONDATAW nid{};
+  nid.cbSize = sizeof(nid);
+  nid.hWnd = hwnd;
+  nid.uID = kTrayIconId;
+  nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+  nid.uCallbackMessage = kTrayCallbackMsg;
+  nid.hIcon = static_cast<HICON>(LoadImageW(
+      GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+      LR_DEFAULTCOLOR));
+  if (!nid.hIcon) {
+    nid.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  }
+  wcsncpy_s(nid.szTip, L"ModAVD FlutterUI", _TRUNCATE);
+  tray_installed = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+  if (nid.hIcon) DestroyIcon(nid.hIcon);
+  tray_hwnd = hwnd;
+}
+
+void RemoveTrayIcon() {
+  if (!tray_installed || !tray_hwnd) return;
+  NOTIFYICONDATAW nid{};
+  nid.cbSize = sizeof(nid);
+  nid.hWnd = tray_hwnd;
+  nid.uID = kTrayIconId;
+  Shell_NotifyIconW(NIM_DELETE, &nid);
+  tray_installed = false;
+  tray_hwnd = nullptr;
+}
+
+void RestoreFromTray(HWND hwnd) {
+  if (!hwnd) return;
+  if (!IsWindowVisible(hwnd)) {
+    ShowWindow(hwnd, SW_SHOW);
+  }
+  if (IsIconic(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  }
+  SetForegroundWindow(hwnd);
+}
+
+void ShowTrayMenu(HWND hwnd) {
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+  AppendMenuW(menu, MF_STRING, kTrayMenuShow, L"\u6253\u5F00 ModAVD FlutterUI");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"\u9000\u51FA");
+  POINT pt{};
+  GetCursorPos(&pt);
+  SetForegroundWindow(hwnd);
+  const UINT cmd = TrackPopupMenu(
+      menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+      pt.x, pt.y, 0, hwnd, nullptr);
+  PostMessageW(hwnd, WM_NULL, 0, 0);
+  DestroyMenu(menu);
+  if (cmd == kTrayMenuShow) {
+    RestoreFromTray(hwnd);
+  } else if (cmd == kTrayMenuExit) {
+    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+  }
+}
 
 struct LogicalRect {
   double left = 0.0;
@@ -79,8 +152,6 @@ struct SystemColorPalette {
 std::unique_ptr<Channel> channel;
 std::unique_ptr<Channel> motion_channel;
 std::optional<bool> last_motion_disabled;
-std::string bootstrap;
-DWORD manager_parent = 0;
 
 bool hover = false;
 bool tracking = false;
@@ -103,43 +174,6 @@ std::vector<LogicalRect> drag_rects;
 std::optional<LogicalRect> min_rect;
 std::optional<LogicalRect> max_rect;
 std::optional<LogicalRect> close_rect;
-
-std::string RunningImagePath(DWORD pid) {
-  if (!pid) return {};
-  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
-                               FALSE, pid);
-  if (!process) return {};
-  std::array<wchar_t, 32768> path{};
-  DWORD count = static_cast<DWORD>(path.size());
-  const bool ok = QueryFullProcessImageNameW(process, 0, path.data(), &count) &&
-                  WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
-  CloseHandle(process);
-  if (!ok || !count) return {};
-  const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-      path.data(), static_cast<int>(count), nullptr, 0, nullptr, nullptr);
-  if (bytes <= 0) return {};
-  std::string image(bytes, '\0');
-  if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
-      static_cast<int>(count), image.data(), bytes, nullptr, nullptr)) return {};
-  return image;
-}
-
-DWORD ParentProcessId() {
-  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap == INVALID_HANDLE_VALUE) return 0;
-  PROCESSENTRY32W current{};
-  current.dwSize = sizeof(current);
-  DWORD parent = 0;
-  for (BOOL ok = Process32FirstW(snap, &current); ok;
-       ok = Process32NextW(snap, &current)) {
-    if (current.th32ProcessID == GetCurrentProcessId()) {
-      parent = current.th32ParentProcessID;
-      break;
-    }
-  }
-  CloseHandle(snap);
-  return parent;
-}
 
 using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOEXW*);
 
@@ -516,36 +550,8 @@ void Toggle(HWND handle) {
 }
 }  // namespace
 
-void ReceiveManagerBootstrap() {
-  // Only read the inherited anonymous pipe when started in managed mode.
-  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-  if (!in || in == INVALID_HANDLE_VALUE || GetFileType(in) != FILE_TYPE_PIPE)
-    return;
-  const auto deadline = GetTickCount64() + 2500;
-  std::array<char, 8192> buffer{};
-  while (GetTickCount64() < deadline) {
-    DWORD ready = 0;
-    if (!PeekNamedPipe(in, nullptr, 0, nullptr, &ready, nullptr)) break;
-    if (ready == 0) {
-      Sleep(10);
-      continue;
-    }
-    if (ready > buffer.size() - bootstrap.size()) break;
-    DWORD read = 0;
-    if (!ReadFile(in, buffer.data(), ready, &read, nullptr) || read == 0)
-      break;
-    bootstrap.append(buffer.data(), read);
-    SecureZeroMemory(buffer.data(), read);
-    if (!bootstrap.empty() && bootstrap.back() == '\n') {
-      manager_parent = ParentProcessId();
-      return;
-    }
-  }
-  if (!bootstrap.empty()) SecureZeroMemory(bootstrap.data(), bootstrap.size());
-  bootstrap.clear();
-}
-
 void ResetFrame() {
+  RemoveTrayIcon();
   motion_channel.reset();
   last_motion_disabled.reset();
   channel.reset();
@@ -557,6 +563,8 @@ void InstallFrame(HWND frame, HWND child, flutter::BinaryMessenger* messenger) {
   active = (GetForegroundWindow() == frame);
   current_dpi = WindowDpi(frame);
   RefreshSystemTelemetry();
+  taskbar_created_msg = RegisterWindowMessageW(L"TaskbarCreated");
+  AddTrayIcon(frame);
 
   channel = std::make_unique<Channel>(messenger, "modavd/frame",
                                       &flutter::StandardMethodCodec::GetInstance());
@@ -569,22 +577,13 @@ void InstallFrame(HWND frame, HWND child, flutter::BinaryMessenger* messenger) {
       result->Success(Value(reinterpret_cast<INT_PTR>(opened) > 32));
       return;
     }
-    if (name == "takeManagerBootstrap") {
-      if (bootstrap.empty() || manager_parent == 0) { result->Success(); return; }
-      const auto parent = static_cast<int64_t>(manager_parent);
-      // The image path comes from Windows, not the bootstrap JSON.
-      auto image = RunningImagePath(manager_parent);
-      manager_parent = 0;
-      if (image.empty()) {
-        result->Success();
-      } else {
-        result->Success(Value(flutter::EncodableList{
-            Value(bootstrap), Value(parent), Value(image)}));
-      }
-      SecureZeroMemory(bootstrap.data(), bootstrap.size());
-      bootstrap.clear();
+    if (name == "openFlutterUiReleases") {
+      auto opened = ShellExecuteW(nullptr, L"open",
+          L"https://github.com/ModAVD/ModAVD-FlutterUI/releases", nullptr, nullptr, SW_SHOWNORMAL);
+      result->Success(Value(reinterpret_cast<INT_PTR>(opened) > 32));
       return;
-    } else if (name == "setAppearance") {
+    }
+    if (name == "setAppearance") {
       const auto* args =
           call.arguments()
               ? std::get_if<flutter::EncodableMap>(call.arguments())
@@ -865,6 +864,20 @@ std::optional<LRESULT> FrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
       ResetFrame();
       break;
+    case kTrayCallbackMsg:
+      if (lp == WM_LBUTTONUP || lp == WM_LBUTTONDBLCLK) {
+        RestoreFromTray(hwnd);
+        return 0;
+      }
+      if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) {
+        ShowTrayMenu(hwnd);
+        return 0;
+      }
+      break;
+  }
+  if (taskbar_created_msg != 0 && msg == taskbar_created_msg) {
+    AddTrayIcon(hwnd);
+    return 0;
   }
   return std::nullopt;
 }

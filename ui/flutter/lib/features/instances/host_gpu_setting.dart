@@ -101,34 +101,20 @@ class HostGpuSetting extends StatelessWidget {
         ),
       ),
     );
-    if (catalog.warning.isNotEmpty) {
-      return row(
-        strings.hostGpu,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(strings.hostGpuProbeFailed(catalog.warning)),
-            const SizedBox(height: 4),
-            selector,
-          ],
-        ),
-        hint: strings.hostGpuHint,
-      );
-    }
-    if (catalog.devices.isEmpty) {
-      return row(
-        strings.hostGpu,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(strings.hostGpuNone),
-            const SizedBox(height: 4),
-            selector,
-          ],
-        ),
-        hint: strings.hostGpuHint,
-      );
-    }
-    return row(strings.hostGpu, selector, hint: strings.hostGpuHint);
+    final message = catalog.error.isNotEmpty
+        ? strings.hostGpuProbeFailed(catalog.error)
+        : catalog.devices.isEmpty
+        ? strings.hostGpuNone
+        : null;
+    return row(
+      strings.hostGpu,
+      message == null
+          ? selector
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [Text(message), const SizedBox(height: 4), selector],
+            ),
+      hint: strings.hostGpuHint,
+    );
   }
 }

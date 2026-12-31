@@ -13,12 +13,12 @@ final class HostGpuCatalog {
   const HostGpuCatalog._({
     required this.supported,
     required this.devices,
-    required this.warning,
+    required this.error,
   });
 
   final bool supported;
   final List<HostGpuDevice> devices;
-  final String warning;
+  final String error;
 
   static HostGpuCatalog? read(Json row) {
     final supported = row['supported'];
@@ -37,11 +37,11 @@ final class HostGpuCatalog {
       }
       devices.add(HostGpuDevice(key: key, name: name));
     }
-    final rawWarning = row['warning'];
+    final rawError = row['error'];
     return HostGpuCatalog._(
       supported: supported,
       devices: List.unmodifiable(devices),
-      warning: rawWarning is String ? rawWarning.trim() : '',
+      error: rawError is String ? rawError.trim() : '',
     );
   }
 }

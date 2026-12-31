@@ -109,15 +109,15 @@ void main() {
   });
 
   testWidgets(
-    'host GPU probe warning and empty catalog use different messages',
+    'host GPU probe failure and empty catalog use different messages',
     (tester) async {
-      final warned = _hostManager({
+      final failed = _hostManager({
         'supported': true,
         'devices': [],
-        'warning': 'driver query timed out',
+        'error': 'driver query timed out',
       });
-      addTearDown(warned.dispose);
-      await _pumpSetting(tester, warned);
+      addTearDown(failed.dispose);
+      await _pumpSetting(tester, failed);
       expect(
         find.text(strings.hostGpuProbeFailed('driver query timed out')),
         findsOneWidget,
@@ -154,7 +154,8 @@ void main() {
         onChanged: (value) => changed = value,
       );
       expect(zh.hostGpuSavedUnavailable, '已保存的显卡（当前不可用）');
-      expect(find.text('已保存的显卡（当前不可用）'), findsOneWidget);
+      expect(find.text(zh.hostGpuSavedUnavailable), findsOneWidget);
+      expect(find.textContaining('vk:removed'), findsNothing);
       await tester.tap(find.byType(ManagerComboBox<String>));
       await tester.pumpAndSettle();
       expect(find.text('Available GPU'), findsOneWidget);
@@ -162,7 +163,6 @@ void main() {
       await tester.tap(find.text(zh.automatic).last);
       await tester.pumpAndSettle();
       expect(changed, hostGpuAuto);
-      expect(find.text('Rx 7800'), findsNothing);
     },
   );
 

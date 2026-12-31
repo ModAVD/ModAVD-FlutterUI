@@ -47,7 +47,20 @@ extension Tools on ShellState {
         target.index,
       );
       if (file == null || !tools.current) return;
-      _toolReceipt(await tools.install(target, file));
+      ApkSelection? reviewed;
+      if (Platform.isMacOS) {
+        reviewed = await inspectApk(file);
+        if (reviewed == null) throw Problem(strings.nextMacApkError);
+        if (!tools.current ||
+            !await confirm(
+              strings.installOn(strings.instanceLabel(row)),
+              '${path.basename(file)}\n\n${strings.nextMacInstallWarning}',
+              ok: strings.installApk,
+            )) {
+          return;
+        }
+      }
+      _toolReceipt(await tools.install(target, file, reviewed: reviewed));
     }, key: 'install-picker:${target.index}');
   }
 
@@ -148,6 +161,7 @@ extension Tools on ShellState {
                 'components',
                 'playstore-import',
                 'ksu-import',
+                'framegen-fetch',
               }.contains(j['kind']) &&
               !_jobActive(j),
         )
@@ -355,6 +369,14 @@ extension Tools on ShellState {
                       '/components/import-ksu',
                     ),
                   ),
+                if (platform == 'next' &&
+                    obj(result['frame_generation'])['supported'] == true &&
+                    rows(obj(result['frame_generation'])['runtimes']).isNotEmpty) ...[
+                  title(strings.frameGenerationComponents),
+                  for (final runtime
+                      in rows(obj(result['frame_generation'])['runtimes']))
+                    _frameGenRuntimeRow(runtime),
+                ],
               ],
             );
           },
@@ -434,6 +456,103 @@ extension Tools on ShellState {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _frameGenRuntimeRow(Json runtime) {
+    final id = val(runtime['id']);
+    final name = val(runtime['name'], id.toUpperCase());
+    final version = val(runtime['version']);
+    final ready = runtime['ready'] == true;
+    final bytes = runtime['download_bytes'];
+    final slot = 'framegen:$id';
+    final job = _componentJob(slot);
+    final active = _jobActive(job) || busy.contains(slot);
+    final details = [
+      if (version.isNotEmpty) version,
+      if (!ready && bytes is num && bytes > 0) strings.formatSize(bytes),
+      ready ? strings.installed : strings.notInstalled,
+    ].join('  ·  ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        line(
+          ready ? WindowsIcons.check_mark : WindowsIcons.video,
+          name,
+          details,
+          action: ready
+              ? button(
+                  strings.uninstall,
+                  m.live && !active ? () => _removeFrameGen(id, name) : null,
+                  busy: active,
+                )
+              : button(
+                  active ? strings.downloading : strings.download,
+                  m.live && !active ? () => _installFrameGen(id, name) : null,
+                  primary: true,
+                  busy: active,
+                  symbol: WindowsIcons.download,
+                ),
+        ),
+        _componentProgress(job),
+      ],
+    );
+  }
+
+  Future<void> _installFrameGen(String id, String name) async {
+    final slot = 'framegen:$id';
+    await run(() async {
+      final lic = await m.api.get('/components/framegen-license', {'id': id});
+      final text = val(lic['license']);
+      final sha = val(lic['license_sha256']);
+      if (text.isEmpty || sha.isEmpty) {
+        throw const Problem.local(ManagerFault.invalidJsonResponse);
+      }
+      if (!mounted) return;
+      final accepted = await showManagerDialog<bool>(
+        context: context,
+        builder: (dialog) => ManagerDialog(
+          title: Text(strings.frameGenLicenseTitle(name)),
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 520),
+          content: SingleChildScrollView(
+            child: SelectableText(text, style: const TextStyle(fontSize: 12)),
+          ),
+          actions: [
+            Button(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(strings.acceptAndDownload),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      await mutate(
+        '/components/fetch-framegen',
+        body: {'id': id, 'accept_license': true, 'license_sha256': sha},
+        busyKey: slot,
+        after: (job) => _trackComponent(slot, job),
+      );
+    }, key: 'license:$slot');
+  }
+
+  Future<void> _removeFrameGen(String id, String name) async {
+    if (!await confirm(
+      strings.removeFrameGenTitle(name),
+      strings.removeFrameGenWarning(name),
+      ok: strings.uninstall,
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    await mutate(
+      '/components/remove-framegen',
+      body: {'id': id},
+      busyKey: 'framegen:$id',
+      done: strings.removed,
     );
   }
 
@@ -782,88 +901,178 @@ extension Tools on ShellState {
     }, key: 'export-diagnostics');
   }
 
+  void _welcomeAppearance() {
+    final files = m.welcomeFiles;
+    if (files == null || m.connecting || m.connected) return;
+    var failed = false;
+    showManagerDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (c, redraw) => ManagerDialog(
+          constraints: const BoxConstraints(maxWidth: 560),
+          title: Text(c.strings.appearanceLanguage),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _appearanceControls(
+                  save: (theme, language) {
+                    if (m.connected || m.connecting) return;
+                    try {
+                      files.saveAppearance(theme, language);
+                      m.loadWelcome(files);
+                      redraw(() => failed = false);
+                    } on FileSystemException {
+                      redraw(() => failed = true);
+                    }
+                  },
+                ),
+                if (failed) Text(c.strings.nextMacPreferences),
+              ],
+            ),
+          ),
+          actions: [
+            Button(
+              onPressed: () => Navigator.pop(c),
+              child: Text(c.strings.close),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _appearanceControls({
+    void Function(String, String)? save,
+  }) => ValueListenableBuilder<UiPreferences>(
+    valueListenable: m.uiPreferences,
+    builder: (context, preferences, _) {
+      final strings = context.strings;
+      final themeChoices = {
+        'system': strings.followSystem,
+        'light': strings.light,
+        'dark': strings.dark,
+      };
+      final languages = {
+        'auto': strings.followSystem,
+        'zh-CN': strings.simplifiedChinese,
+        'en': 'English',
+      };
+      final setting = preferences.languageChoice;
+      final unsupported = setting != null && !languages.containsKey(setting);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          line(
+            FluentIcons.color,
+            strings.theme,
+            save == null ? strings.themeHint : strings.nextMacWelcomeAppearance,
+            action: choice(
+              themeChoices,
+              preferences.theme ?? '',
+              (value) {
+                if (value == preferences.theme) return;
+                if (save != null) {
+                  save(value, preferences.languageChoice ?? 'auto');
+                  return;
+                }
+                unawaited(run(() => m.writeTheme(value), key: 'shared-theme'));
+              },
+              width: 164,
+              enabled:
+                  save != null || (m.live && !busy.contains('shared-theme')),
+            ),
+          ),
+          line(
+            FluentIcons.globe,
+            strings.language,
+            strings.activeLanguage +
+                (resolveManagerLocale(
+                              preferences.language,
+                              WidgetsBinding.instance.platformDispatcher.locale,
+                            ).languageCode ==
+                            'zh' &&
+                        preferences.language != null
+                    ? strings.simplifiedChinese
+                    : preferences.language == null
+                    ? strings.reading
+                    : 'English') +
+                (unsupported ? strings.languageFallback : ''),
+            action: choice(
+              {...languages, if (unsupported) setting: strings.otherLanguage},
+              setting ?? '',
+              (value) {
+                if (value == setting || !languages.containsKey(value)) return;
+                if (save != null) {
+                  save(preferences.theme ?? 'system', value);
+                  return;
+                }
+                unawaited(
+                  run(() => m.writeLanguage(value), key: 'shared-language'),
+                );
+              },
+              width: 164,
+              enabled:
+                  save != null || (m.live && !busy.contains('shared-language')),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   List<Widget> settings() => [
     heading(
       strings.appSettings,
-      sub: 'ModAVD    ·    ${ModAvdBrand.version}',
-      right: m.entry.permitsManualConnection
-          ? button(strings.disconnectService, busy.isEmpty ? disconnect : null)
-          : null,
+      sub: 'ModAVD FlutterUI    ·    v${ModAvdBrand.version}',
+      right: button(
+        strings.disconnectService,
+        busy.isEmpty ? disconnect : null,
+      ),
     ),
     line(
       FluentIcons.devices3,
       strings.managerVersion(val(m.info['version'])),
-      strings.managerProtocol(val(m.root['root']), val(m.info['protocol'])),
+      strings.managerProtocol(
+        val(m.root['root']),
+        val(m.info['api_version'], val(m.info['protocol'])),
+      ),
       action: button(
         strings.openDirectory,
         () => mutate('/open', body: {'what': 'root'}),
       ),
     ),
+    _flutterUiUpdateSection(),
     title(strings.appearanceLanguage),
-    ValueListenableBuilder<UiPreferences>(
-      valueListenable: m.uiPreferences,
-      builder: (_, preferences, _) {
-        final themeChoices = {
-          'system': strings.followSystem,
-          'light': strings.light,
-          'dark': strings.dark,
-        };
-        final languages = {
-          'auto': strings.followSystem,
-          'zh-CN': strings.simplifiedChinese,
-          'en': 'English',
-        };
-        final setting = preferences.languageChoice;
-        final unsupported = setting != null && !languages.containsKey(setting);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            line(
-              FluentIcons.color,
-              strings.theme,
-              strings.themeHint,
-              action: choice(
-                themeChoices,
-                preferences.theme ?? '',
-                (value) {
-                  if (value == preferences.theme) return;
-                  unawaited(
-                    run(() => m.writeTheme(value), key: 'shared-theme'),
-                  );
-                },
-                width: 164,
-                enabled: m.live && !busy.contains('shared-theme'),
-              ),
-            ),
-            line(
-              FluentIcons.globe,
-              strings.language,
-              strings.activeLanguage +
-                  (preferences.language == 'zh-CN'
-                      ? strings.simplifiedChinese
-                      : preferences.language == null
-                      ? strings.reading
-                      : 'English') +
-                  (unsupported ? strings.languageFallback : ''),
-              action: choice(
-                {...languages, if (unsupported) setting: strings.otherLanguage},
-                setting ?? '',
-                (value) {
-                  if (value == setting || !languages.containsKey(value)) return;
-                  unawaited(
-                    run(() => m.writeLanguage(value), key: 'shared-language'),
-                  );
-                },
-                width: 164,
-                enabled: m.live && !busy.contains('shared-language'),
-              ),
-            ),
-          ],
+    _appearanceControls(),
+    if (m.welcomeFiles != null) _orphanGames(),
+    title(strings.managerUpdate),
+    remote('update', () => m.api.get('/update'), _updateSection),
+    title(strings.usageStatistics),
+    remote(
+      'boot-count',
+      () => m.api.get('/boot-count'),
+      (data) {
+        final enabled = data['enabled'] != false;
+        return line(
+          FluentIcons.bar_chart4,
+          strings.usageStatistics,
+          strings.usageStatisticsHint,
+          action: ToggleSwitch(
+            checked: enabled,
+            onChanged: m.live && !busy.contains('boot-count')
+                ? (value) => mutate(
+                    '/boot-count',
+                    method: WriteMethod.put,
+                    body: {'enabled': value},
+                    busyKey: 'boot-count',
+                    done: strings.saved,
+                  )
+                : null,
+          ),
         );
       },
     ),
-    title(strings.managerUpdate),
-    remote('update', () => m.api.get('/update'), _updateSection),
     title(strings.shortcuts),
     surface(
       Column(
