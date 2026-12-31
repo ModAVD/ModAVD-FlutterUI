@@ -140,7 +140,7 @@ final class NextActions {
     return packages.any((e) => e['package'] == package);
   }
 
-  Future<bool> play(
+  Future<bool> startGame(
     GameRequest request, {
     required Future<bool> Function(String file) confirmInstall,
   }) async {

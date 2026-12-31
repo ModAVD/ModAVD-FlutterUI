@@ -269,7 +269,7 @@ extension NextTools on ShellState {
       final device = (root: root, index: index, created: created);
       final games = entries.where((s) => s.device.index == index);
 
-      void play([GameShortcut? shortcut]) {
+      void startGame([GameShortcut? shortcut]) {
         unawaited(
           run(() async {
             final action = NextActions(m, x, strings, _paneAbort);
@@ -293,7 +293,7 @@ extension NextTools on ShellState {
             if (await _rootId() != device.root) {
               throw Problem(strings.nextMacUnavailable);
             }
-            final launched = await action.play(
+            final launched = await action.startGame(
               request,
               confirmInstall: (file) => confirm(
                 strings.installOn(strings.instanceLabel(x)),
@@ -329,7 +329,7 @@ extension NextTools on ShellState {
                 : strings.nextMacSessionHint,
             action: button(
               strings.nextMacAddGame,
-              available ? () => play() : null,
+              available ? () => startGame() : null,
               primary: true,
             ),
           ),
@@ -344,7 +344,7 @@ extension NextTools on ShellState {
                 if (shortcut.belongsTo(device))
                   button(
                     strings.start,
-                    available ? () => play(shortcut) : null,
+                    available ? () => startGame(shortcut) : null,
                   ),
                 button(
                   strings.nextMacRemoveGame,
