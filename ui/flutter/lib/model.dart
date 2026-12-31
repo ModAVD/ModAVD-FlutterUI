@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'backend.dart';
+import 'brand.dart';
 import 'features/instances/gallery_source.dart';
 import 'application/manager_actions.dart';
 export 'application/manager_actions.dart';
@@ -30,6 +31,12 @@ typedef UiPreferences = ({
   String? language,
   String? systemLanguage,
 });
+typedef ManagerLogEntry = ({
+  String time,
+  String level,
+  String msg,
+  String jobId,
+});
 const UiPreferences emptyUiPreferences = (
   theme: null,
   languageChoice: null,
@@ -38,6 +45,7 @@ const UiPreferences emptyUiPreferences = (
 );
 
 class Manager extends ChangeNotifier implements GallerySource {
+  void notifyChanged() => notifyListeners();
   Manager({
     ManagerLaunch launch = const ManagerLaunch(),
     Backend Function(Session)? openBackend,
@@ -80,6 +88,7 @@ class Manager extends ChangeNotifier implements GallerySource {
       language: saved.language,
       systemLanguage: null,
     );
+    themeStyle.value = ModAvdThemeStyle.parse(files.themeStyle());
   }
 
   final Backend Function(Session) _openBackend;
@@ -132,7 +141,7 @@ class Manager extends ChangeNotifier implements GallerySource {
   InstanceActivity? activityFor(Json row, InstancePower value) =>
       activityForInstance(row, value, jobs);
 
-  Json info = {}, proxy = {};
+  Json info = {}, proxy = {}, listSnapshot = {};
   UpdateStatus? update;
   Json get root => obj(info['root']);
   bool get hostGpuSupported => info['host_gpu_supported'] == true;
@@ -160,7 +169,18 @@ class Manager extends ChangeNotifier implements GallerySource {
   Object? issue;
   List<Json> instances = [], jobs = [];
   final uiPreferences = ValueNotifier<UiPreferences>(emptyUiPreferences);
+  final themeStyle = ValueNotifier<ModAvdThemeStyle>(ModAvdThemeStyle.fluent);
+  final themeColor = ValueNotifier<String>('');
+  final appsRevision = ValueNotifier<int>(0);
+  int? lastAppsChangedIndex;
+  final _appsChanged = StreamController<int?>.broadcast();
+  Stream<int?> get appsChanges => _appsChanged.stream;
   int _themeRevision = 0, _languageRevision = 0;
+
+  void setThemeStyle(ModAvdThemeStyle style) {
+    if (themeStyle.value == style) return;
+    themeStyle.value = style;
+  }
   final logRevision = ValueNotifier<int>(0);
   final _explorerRevision = ValueNotifier<int>(0);
 
@@ -179,9 +199,12 @@ class Manager extends ChangeNotifier implements GallerySource {
   @override
   final ValueNotifier<bool> viewSuspended = ValueNotifier<bool>(false);
   final _logs = ListQueue<List<int>>(80);
+  final List<ManagerLogEntry> _structuredLogs = [];
   int _logBytes = 0;
   Iterable<String> get logs =>
       _logs.map((line) => utf8.decode(line, allowMalformed: true));
+  List<ManagerLogEntry> get structuredLogs =>
+      List.unmodifiable(_structuredLogs);
   int _epoch = 0, _listSeq = 0, _jobsSeq = 0, _feedEpoch = 0;
   Completer<void>? _abortFeed;
   bool _viewSuspended = false;
@@ -231,11 +254,15 @@ class Manager extends ChangeNotifier implements GallerySource {
 
     final results = await Future.wait([read('/theme'), read('/locale')]);
     if (b != _api || expired) return;
+    final themeRes = tr == _themeRevision ? results[0] : null;
     uiPreferences.value = _appearanceValues(
       uiPreferences.value,
-      theme: tr == _themeRevision ? results[0] : null,
+      theme: themeRes,
       locale: lr == _languageRevision ? results[1] : null,
     );
+    if (themeRes != null && themeRes.containsKey('color')) {
+      themeColor.value = val(themeRes['color']);
+    }
   }
 
   Future<void> writeTheme(String value) async {
@@ -250,6 +277,37 @@ class Manager extends ChangeNotifier implements GallerySource {
     );
     if (b != _api || r != _themeRevision) return;
     uiPreferences.value = _appearanceValues(uiPreferences.value, theme: result);
+    if (result.containsKey('color')) {
+      themeColor.value = val(result['color']);
+    }
+  }
+
+  Future<void> writeThemeColor(String color) async {
+    if (!live || expired) {
+      throw const Problem.local(ManagerFault.reconnectToChange);
+    }
+    final b = api;
+    final r = ++_themeRevision;
+    final result = obj(
+      await b.request('PUT', '/theme', body: {'color': color}),
+    );
+    if (b != _api || r != _themeRevision) return;
+    uiPreferences.value = _appearanceValues(uiPreferences.value, theme: result);
+    themeColor.value = val(result['color'], color);
+  }
+
+  Future<Json> getPageState() async {
+    if (!connected) {
+      throw const Problem.local(ManagerFault.connectFirst);
+    }
+    return api.getPageState();
+  }
+
+  Future<Json> putPageState(Json patch) async {
+    if (!live || expired) {
+      throw const Problem.local(ManagerFault.reconnectToChange);
+    }
+    return api.putPageState(patch);
   }
 
   Future<void> writeLanguage(String value) async {
@@ -308,6 +366,16 @@ class Manager extends ChangeNotifier implements GallerySource {
   }
 
   void _addLog(Json event) {
+    final entry = (
+      time: safe(val(event['time'])),
+      level: safe(val(event['level'])),
+      msg: safe(val(event['msg'])),
+      jobId: safe(val(event['job_id'])),
+    );
+    _structuredLogs.add(entry);
+    if (_structuredLogs.length > 600) {
+      _structuredLogs.removeRange(0, 100);
+    }
     final text = safe(
       "${val(event['time'])}   ${val(event['job_id'])}   ${val(event['msg'])}",
     );
@@ -351,11 +419,15 @@ class Manager extends ChangeNotifier implements GallerySource {
     live = expired = connecting = false;
     issue = null;
     info = {};
+    listSnapshot = {};
     update = null;
     proxy = {};
     instances = [];
     jobs = [];
     _resetHostGpus();
+    themeColor.value = '';
+    lastAppsChangedIndex = null;
+    _structuredLogs.clear();
     _logs.clear();
     _logBytes = 0;
     logRevision.value++;
@@ -367,6 +439,10 @@ class Manager extends ChangeNotifier implements GallerySource {
     _epoch++;
     _stopFeed();
     uiPreferences.dispose();
+    themeStyle.dispose();
+    themeColor.dispose();
+    appsRevision.dispose();
+    unawaited(_appsChanged.close());
     logRevision.dispose();
     _explorerRevision.dispose();
     viewSuspended.dispose();
@@ -437,6 +513,7 @@ class Manager extends ChangeNotifier implements GallerySource {
       await refreshUiPreferences();
       if (epoch != _epoch || _api != b) return;
       info = header;
+      listSnapshot = list;
       instances = initialInstances;
       jobs = JobLedger.merge([], initialJobs, JobSource.snapshot);
       if (!_viewSuspended || pending != 0) _startFeed(b, epoch);
@@ -551,6 +628,10 @@ class Manager extends ChangeNotifier implements GallerySource {
     final incoming = ls == _listSeq ? _snapshot(result[0], 'instances') : null;
     final history = js == _jobsSeq ? _snapshot(result[1], 'jobs') : null;
     var changed = false;
+    if (ls == _listSeq && !_sameJson(listSnapshot, result[0])) {
+      listSnapshot = result[0];
+      changed = true;
+    }
     if (incoming != null && !_sameJson(instances, incoming)) {
       instances = incoming;
       changed = true;
@@ -723,7 +804,14 @@ class Manager extends ChangeNotifier implements GallerySource {
               _listSeq++;
               delay = 1;
               final incoming = _snapshot(e.data, 'instances');
-              if (_sameJson(instances, incoming)) continue;
+              final listChanged = !_sameJson(listSnapshot, e.data);
+              if (listChanged) listSnapshot = e.data;
+              if (_sameJson(instances, incoming)) {
+                if (listChanged && !_viewSuspended) {
+                  notifyListeners(explorer: false);
+                }
+                continue;
+              }
               instances = incoming;
             case 'job':
               saveJob(e.data, source: JobSource.event);
@@ -734,6 +822,13 @@ class Manager extends ChangeNotifier implements GallerySource {
             case 'proxy':
               if (_sameJson(proxy, e.data)) continue;
               proxy = e.data;
+              if (!_viewSuspended) notifyListeners(explorer: false);
+              continue;
+            case 'apps':
+              final idx = e.data['index'] is int ? e.data['index'] as int : null;
+              lastAppsChangedIndex = idx;
+              appsRevision.value++;
+              if (!_appsChanged.isClosed) _appsChanged.add(idx);
               if (!_viewSuspended) notifyListeners(explorer: false);
               continue;
             case 'update':
