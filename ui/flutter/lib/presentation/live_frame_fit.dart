@@ -40,14 +40,22 @@ final class LiveFrameFit {
   }
 
   ({int width, int height}) textureFor(double devicePixelRatio) {
-    if (!devicePixelRatio.isFinite || devicePixelRatio <= 0) {
+    return textureIn(viewerBounds(devicePixelRatio));
+  }
+
+  static Size viewerBounds(double devicePixelRatio) {
+    final maxW = liveViewerMaxWidth * devicePixelRatio;
+    return Size(maxW, maxW / liveViewerAspect);
+  }
+
+  /// Pixel budget of a card or zoom stage, in physical display coordinates.
+  ({int width, int height}) textureIn(Size bounds) {
+    if (bounds.isEmpty || !bounds.isFinite) {
       return (width: width, height: height);
     }
-    final maxW = liveViewerMaxWidth * devicePixelRatio;
-    final fitted = fit(Size(maxW, maxW / liveViewerAspect));
+    final fitted = fit(bounds);
     final physical = turns.isOdd ? Size(fitted.height, fitted.width) : fitted;
-    // Round up the longest edge, never upsample. Use the dialog's maximum
-    // extent so a normal resize will not trigger a re-decode of a still frame.
+    // Round the longest edge up to a stable bucket. Never upsample.
     final wide = width >= height;
     final longEdge = wide ? width : height;
     final limit = wide ? physical.width : physical.height;
@@ -69,6 +77,11 @@ typedef DecodedViewerFrame = ({ui.Image image, LiveFrameFit fit});
 Future<DecodedViewerFrame> decodePngPreview(
   Uint8List bytes,
   double devicePixelRatio,
+) => decodePngInBounds(bytes, LiveFrameFit.viewerBounds(devicePixelRatio));
+
+Future<DecodedViewerFrame> decodePngInBounds(
+  Uint8List bytes,
+  Size physicalBounds,
 ) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
@@ -77,7 +90,7 @@ Future<DecodedViewerFrame> decodePngPreview(
       final fit = LiveFrameFit(descriptor.width, descriptor.height, 0);
       final image = await _decodeViewerFrame(
         descriptor,
-        fit.textureFor(devicePixelRatio),
+        fit.textureIn(physicalBounds),
       );
       return (image: image, fit: fit);
     } finally {

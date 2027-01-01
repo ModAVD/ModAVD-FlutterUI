@@ -39,6 +39,8 @@ import '../state/classic_store.dart';
 import '../state/classic_toast_controller.dart';
 import '../state/classic_tokens.dart';
 
+export '../classic_app_icon.dart';
+
 /// Optional shell-provided callbacks so panes never import from `shell/`.
 class ClassicPaneCallbacks {
   const ClassicPaneCallbacks({
@@ -2058,7 +2060,8 @@ class ClassicFoldRow extends StatefulWidget {
   final bool? open;
   final ValueChanged<bool>? onToggle;
   final bool showDivider;
-  final Widget child;
+  // A long body can live in a separate lazy sliver below the header.
+  final Widget? child;
 
   @override
   State<ClassicFoldRow> createState() => _ClassicFoldRowState();
@@ -2154,7 +2157,7 @@ class _ClassicFoldRowState extends State<ClassicFoldRow> {
       mainAxisSize: MainAxisSize.min,
       children: [
         head,
-        if (_isOpen)
+        if (_isOpen && widget.child != null)
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 10),
             child: widget.child,
@@ -3569,86 +3572,6 @@ class ClassicSaveBar extends StatelessWidget {
   }
 }
 
-class ClassicAppIcon extends StatefulWidget {
-  const ClassicAppIcon({
-    super.key,
-    required this.apps,
-    required this.app,
-    this.size = 30,
-  });
-
-  final ClassicAppsStore apps;
-  final Json app;
-  final double size;
-
-  @override
-  State<ClassicAppIcon> createState() => _ClassicAppIconState();
-}
-
-class _ClassicAppIconState extends State<ClassicAppIcon> {
-  Uint8List? _bytes;
-  String _lastHash = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(ClassicAppIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (val(widget.app['icon']) != _lastHash) {
-      _load();
-    }
-  }
-
-  void _load() {
-    final hash = val(widget.app['icon']);
-    _lastHash = hash;
-    _bytes = null;
-    if (hash.isEmpty) return;
-    unawaited(
-      widget.apps.getIconBytes(hash).then((bytes) {
-        if (mounted && val(widget.app['icon']) == hash && bytes != null) {
-          setState(() => _bytes = bytes);
-        }
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = ClassicTokensScope.of(context);
-    final bytes = _bytes;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.size * 0.28),
-      child: Container(
-        width: widget.size,
-        height: widget.size,
-        color: bytes == null ? tokens.well2 : const Color(0x00000000),
-        alignment: Alignment.center,
-        child: bytes != null
-            ? Image.memory(
-                bytes,
-                width: widget.size,
-                height: widget.size,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-              )
-            : Text(
-                ClassicAppsStore.letterFor(widget.app),
-                style: tokens.textStyle(
-                  size: widget.size * 0.45,
-                  weight: FontWeight.w600,
-                  color: tokens.ink2,
-                ),
-              ),
-      ),
-    );
-  }
-}
-
 class ClassicStorageField extends StatelessWidget {
   const ClassicStorageField({
     super.key,
@@ -4278,6 +4201,7 @@ class ClassicPaneScaffold extends StatefulWidget {
     this.onEscape,
     this.scrollController,
     required this.body,
+    this.slivers = const [],
   });
 
   final ClassicPaneServices svc;
@@ -4291,6 +4215,7 @@ class ClassicPaneScaffold extends StatefulWidget {
   final bool Function()? onEscape;
   final ScrollController? scrollController;
   final Widget body;
+  final List<Widget> slivers;
 
   @override
   State<ClassicPaneScaffold> createState() => _ClassicPaneScaffoldState();
@@ -4424,21 +4349,55 @@ class _ClassicPaneScaffoldState extends State<ClassicPaneScaffold> {
         },
         child: ValueListenableBuilder<bool>(
           valueListenable: _more,
-          builder: (context, more, child) => ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (rect) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [const Color(0xffffffff), Color(more ? 0x00ffffff : 0xffffffff)],
-              stops: [1 - 28 / math.max(28.0, rect.height), 1],
-            ).createShader(rect),
-            child: child,
+          // The panel has an opaque fill. Painting that color over the last
+          // 28 pixels gives the same fade without a full-pane saveLayer.
+          builder: (context, more, child) => Stack(
+            fit: StackFit.passthrough,
+            children: [
+              child!,
+              if (more)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 28,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            tokens.panel.withValues(alpha: 0),
+                            tokens.panel,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          child: SingleChildScrollView(
-            controller: _scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
-            child: widget.body,
-          ),
+          child: widget.slivers.isEmpty
+              ? SingleChildScrollView(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
+                  child: widget.body,
+                )
+              : CustomScrollView(
+                  controller: _scrollCtrl,
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          SliverToBoxAdapter(child: widget.body),
+                          ...widget.slivers,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

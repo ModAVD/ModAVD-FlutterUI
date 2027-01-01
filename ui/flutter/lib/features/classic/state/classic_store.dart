@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../backend.dart';
 import '../../../model.dart';
+import '../../instances/gallery_source.dart';
 import 'classic_desk.dart';
 import 'classic_engine_caps.dart';
 
@@ -35,13 +36,13 @@ class ClassicStore extends ChangeNotifier {
     _syncFromManager(initial: true);
     manager.addListener(_onManagerChanged);
     manager.appsRevision.addListener(_onAppsRevision);
-    manager.logRevision.addListener(_onLogRevision);
     manager.uiPreferences.addListener(_onUiPreferences);
     manager.themeColor.addListener(_onThemeColor);
   }
 
   final Manager manager;
   final ClassicDeskState desk = ClassicDeskState();
+  final thumbnails = ThumbnailQueue();
 
   static const int seenMax = 200;
   static const int keyMax = 300;
@@ -84,7 +85,8 @@ class ClassicStore extends ChangeNotifier {
   Map<int, List<String>> _chosenApps = {};
   bool _chosenChanged = false;
   Timer? _saveTimer;
-  Timer? _pageStateTimer;
+  Future<void> _pageStateReady = Future<void>.value();
+  Future<void> get pageStateReady => _pageStateReady;
   Future<void> _lastSave = Future<void>.value();
   Object? _lastSessionKey;
   bool _disposed = false;
@@ -243,7 +245,7 @@ class ClassicStore extends ChangeNotifier {
     _pageStateKnown = false;
     _pageStateAsked = true;
     final reading = b.getPageState().then((state) {
-      if (_disposed) return;
+      if (_disposed || !identical(b, api)) return;
       final rawSeen = state['seen'];
       if (rawSeen is List) {
         _seen = {...rawSeen.whereType<String>(), ..._seen};
@@ -276,24 +278,15 @@ class ClassicStore extends ChangeNotifier {
       if (rawLayout is Json && !_layoutTouched) {
         desk.adopt(rawLayout);
       }
-      notifyListeners();
+      if (_pageStateKnown) notifyListeners();
     }).catchError((_) {});
 
-    _pageStateTimer?.cancel();
-    final waitDone = Completer<void>();
-    _pageStateTimer = Timer(wait, () {
-      if (!waitDone.isCompleted) waitDone.complete();
-    });
-    unawaited(
-      reading.whenComplete(() {
-        _pageStateTimer?.cancel();
-        _pageStateTimer = null;
-        if (!waitDone.isCompleted) waitDone.complete();
-      }),
-    );
-    await waitDone.future;
+    // Allow the grid to appear even when the manager is slow. Its late
+    // response still applies unless the connection has since changed.
+    await reading.timeout(wait, onTimeout: () {});
+    if (_disposed || !identical(b, api)) return;
     _pageStateKnown = true;
-    if (!_disposed) notifyListeners();
+    notifyListeners();
   }
 
   void _schedulePageStateSave() {
@@ -414,6 +407,18 @@ class ClassicStore extends ChangeNotifier {
     if (conn == 'auth') return true;
     final since = lostSince(now);
     return since > 0 && now - since > 10000;
+  }
+
+  void _scheduleConnectingStatus() {
+    _staleTimer?.cancel();
+    final elapsed = DateTime.now().millisecondsSinceEpoch - _openedAt;
+    if (elapsed > 10000) return;
+    final next = elapsed <= 4000 ? 4000 : 10000;
+    _staleTimer = Timer(Duration(milliseconds: next - elapsed + 20), () {
+      if (_disposed || conn != 'connecting') return;
+      _scheduleConnectingStatus();
+      notifyListeners();
+    });
   }
 
   String? _cancelingUpdate;
@@ -566,7 +571,7 @@ class ClassicStore extends ChangeNotifier {
         _openedAt = DateTime.now().millisecondsSinceEpoch;
       }
       if (manager.connected) {
-        unawaited(loadPageState());
+        _pageStateReady = loadPageState();
         unawaited(runCheck());
         unawaited(reloadComponents());
         unawaited(loadUpdate());
@@ -599,6 +604,7 @@ class ClassicStore extends ChangeNotifier {
       }
     } else {
       conn = 'connecting';
+      _scheduleConnectingStatus();
     }
 
     // Sync proxy marks
@@ -644,10 +650,6 @@ class ClassicStore extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  void _onLogRevision() {
-    if (!_disposed) notifyListeners();
-  }
-
   void _onUiPreferences() {
     if (!_disposed) notifyListeners();
   }
@@ -664,11 +666,9 @@ class ClassicStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _saveTimer?.cancel();
-    _pageStateTimer?.cancel();
     _staleTimer?.cancel();
     manager.removeListener(_onManagerChanged);
     manager.appsRevision.removeListener(_onAppsRevision);
-    manager.logRevision.removeListener(_onLogRevision);
     manager.uiPreferences.removeListener(_onUiPreferences);
     manager.themeColor.removeListener(_onThemeColor);
     super.dispose();

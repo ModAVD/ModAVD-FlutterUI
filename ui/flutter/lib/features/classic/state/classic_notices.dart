@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +7,7 @@ import '../../../domain/values.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import 'classic_boot_gate.dart';
 import 'classic_card_look.dart';
+import 'classic_deadline.dart';
 import 'classic_engine_caps.dart';
 import 'classic_format.dart';
 import 'classic_problems.dart';
@@ -194,8 +194,14 @@ class ClassicNotices extends ChangeNotifier {
   int _groupsSeq = 0;
   final List<_SoonGroup> _soon = [];
   final Map<int, int> _going = {};
-  final List<Timer> _timers = [];
+  late final _deadline = ClassicDeadline(notifyListeners);
   bool _disposed = false;
+
+  // Only live countdowns and receipts held open by the user need a clock.
+  void _tickWhileVisible() {
+    if (_disposed || store.manager.viewSuspended.value) return;
+    _deadline.schedule(DateTime.now().millisecondsSinceEpoch + 1000);
+  }
 
   void tell(
     AppLocalizations l10n, {
@@ -268,18 +274,8 @@ class ClassicNotices extends ChangeNotifier {
         ),
       );
     }
-    _scheduleNotify(stay + 50);
-    if (last > 0) _scheduleNotify(last + 50);
+    if (nowMs == null) _deadline.schedule(now + stay);
     notifyListeners();
-  }
-
-  void _scheduleNotify(int delayMs) {
-    late final Timer t;
-    t = Timer(Duration(milliseconds: delayMs), () {
-      _timers.remove(t);
-      if (!_disposed) notifyListeners();
-    });
-    _timers.add(t);
   }
 
   void askOnLine(ClassicQuestionOnLine? q) {
@@ -293,6 +289,7 @@ class ClassicNotices extends ChangeNotifier {
       if (r.until > now) {
         final cap = r.last ?? (now + 1500);
         r.until = math.max(r.until, math.min(now + 1500, cap));
+        if (nowMs == null) _tickWhileVisible();
       }
     }
   }
@@ -456,9 +453,9 @@ class ClassicNotices extends ChangeNotifier {
   static String _kin(Json job) =>
       '${job['index']}:${_kindOf(job)}:${val(job['target'])}';
 
-  Map<String, Json> _latestTries() {
+  Map<String, Json> _latestTries(List<Json> sorted) {
     final newest = <String, Json>{};
-    for (final job in store.jobsSorted()) {
+    for (final job in sorted) {
       if (job['state'] != 'canceled') {
         newest.putIfAbsent(_kin(job), () => job);
       }
@@ -466,14 +463,21 @@ class ClassicNotices extends ChangeNotifier {
     return newest;
   }
 
-  bool _hangs(Json inst, ClassicViewState v, int nowMs) {
+  bool _hangs(
+    Json inst,
+    ClassicViewState v,
+    int now, {
+    required bool schedule,
+  }) {
     final idx = inst['index'] as int;
     if (inst['closing_itself'] != true || v.kind.isNotEmpty) {
       _going.remove(idx);
       return false;
     }
-    final since = _going.putIfAbsent(idx, () => nowMs);
-    return nowMs - since > _hangsMs;
+    final since = _going.putIfAbsent(idx, () => now);
+    if (now - since > _hangsMs) return true;
+    if (schedule) _deadline.schedule(since + _hangsMs + 1);
+    return false;
   }
 
   ClassicNotice? _linkNotice(
@@ -635,9 +639,10 @@ class ClassicNotices extends ChangeNotifier {
       );
     }
 
-    final newest = _latestTries();
+    final sorted = store.jobsSorted();
+    final newest = _latestTries(sorted);
     final born = <int, String>{};
-    for (final j in store.jobsSorted()) {
+    for (final j in sorted) {
       final kind = val(j['kind']);
       final idx = kind == 'create'
           ? j['index']
@@ -869,6 +874,7 @@ class ClassicNotices extends ChangeNotifier {
     for (final inst in list) {
       final index = inst['index'] as int;
       final v = cardLook.viewState(inst, store, nowMs: now);
+      if (v.key == 'creating' && nowMs == null) _tickWhileVisible();
       if (v.held) {
         out.add(
           ClassicNotice(
@@ -980,7 +986,8 @@ class ClassicNotices extends ChangeNotifier {
       }
 
       final stuck = '$index:stuck:${val(inst['started_at'])}';
-      if (_hangs(inst, v, now) && !store.isSeen(stuck)) {
+      if (_hangs(inst, v, now, schedule: nowMs == null) &&
+          !store.isSeen(stuck)) {
         final canForce = ClassicEngineCaps.declares(inst, 'force_stop');
         out.add(
           ClassicNotice(
@@ -1253,6 +1260,7 @@ class ClassicNotices extends ChangeNotifier {
 
     _receipts.removeWhere((r) => r.until <= now);
     for (final r in _receipts) {
+      if (nowMs == null) _deadline.schedule(r.until);
       final k = switch (r.tone) {
         'err' => 'bad',
         'warn' => 'ask',
@@ -1305,10 +1313,7 @@ class ClassicNotices extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    for (final t in _timers) {
-      t.cancel();
-    }
-    _timers.clear();
+    _deadline.cancel();
     super.dispose();
   }
 }

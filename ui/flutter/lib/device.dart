@@ -7,6 +7,9 @@ extension Device on ShellState {
     final target = InstanceTarget.capture(m.sessionKey, row);
     await showManagerDialog<void>(
       context: context,
+      // Keep the modal scrim, but avoid reading and filtering the whole
+      // desktop whenever the live texture changes.
+      blurBackground: false,
       builder: (_) => LiveViewer(
         m,
         target,

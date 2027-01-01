@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -15,7 +16,9 @@ import 'package:modavd_fluent/features/classic/shell/classic_draft_card.dart';
 import 'package:modavd_fluent/features/classic/shell/classic_landscape_painter.dart';
 import 'package:modavd_fluent/features/classic/shell/classic_multi_dock.dart';
 import 'package:modavd_fluent/features/classic/shell/classic_status_line.dart';
+import 'package:modavd_fluent/features/classic/state/classic_apps_store.dart';
 import 'package:modavd_fluent/features/classic/state/classic_steps.dart';
+import 'package:modavd_fluent/features/classic/state/classic_store.dart';
 import 'package:modavd_fluent/features/classic/state/classic_tokens.dart';
 import 'package:modavd_fluent/main.dart';
 import 'package:modavd_fluent/model.dart';
@@ -42,6 +45,10 @@ class _MockShellBackend extends Backend {
       [];
 
   Json pageState = <String, dynamic>{};
+  int iconBytes = 0;
+  bool offline = false;
+  Completer<void>? pauseRaw;
+  Future<void>? rawCancelled;
   Map<int, List<Json>> appsByInstance = {};
   Map<String, dynamic> checkResponse = {
     'ready': true,
@@ -135,6 +142,13 @@ class _MockShellBackend extends Backend {
     String? accept,
   }) async {
     calls.add(('GET', route, null, query));
+    if (route.startsWith('/app-icons/')) {
+      return (
+        statusCode: 200,
+        bytes: Uint8List(iconBytes),
+        headers: const <String, String>{},
+      );
+    }
     if (route.endsWith('/screenshot') && query?['format'] == 'thumbnail') {
       final after = query?['after'];
       if (thumbnailPng == null || after == thumbnailFrame) {
@@ -154,6 +168,15 @@ class _MockShellBackend extends Backend {
       );
     }
     if (route.endsWith('/screenshot') && query?['format'] == 'rgba') {
+      rawCancelled = abort;
+      if (pauseRaw case final held?) await held.future;
+      if (offline) {
+        return (
+          statusCode: 409,
+          bytes: Uint8List(0),
+          headers: const <String, String>{},
+        );
+      }
       final after = query?['after'];
       if (after == 'live-frame-1') {
         return (
@@ -358,6 +381,142 @@ Future<void> _pumpShell(
 }
 
 void main() {
+  test(
+    'icon requests share work and evict by total bytes in LRU order',
+    () async {
+      final manager = _MockShellManager();
+      final store = ClassicStore(manager);
+      final apps = ClassicAppsStore(store);
+      addTearDown(() {
+        apps.dispose();
+        store.dispose();
+        manager.dispose();
+        manager.api.close();
+      });
+      final backend = manager.api..iconBytes = 1 << 20;
+      int reads(String key) =>
+          backend.calls.where((c) => c.$2 == '/app-icons/$key').length;
+      final first = apps.getIconBytes('first');
+      expect(apps.getIconBytes('first'), same(first));
+      final a = await first;
+      expect(a, hasLength(1 << 20));
+      await apps.getIconBytes('second');
+      expect(await apps.getIconBytes('first'), same(a));
+      await apps.getIconBytes('third');
+      expect(await apps.getIconBytes('first'), same(a));
+      await apps.getIconBytes('second');
+      expect(reads('first'), 1);
+      expect(reads('second'), 2);
+      backend.iconBytes = (2 << 20) + 1;
+      await apps.getIconBytes('large');
+      await apps.getIconBytes('large');
+      expect(reads('large'), 2);
+      apps.resetSession();
+      await apps.getIconBytes('first');
+      expect(reads('first'), 2);
+    },
+  );
+
+  testWidgets('live preview treats 204 as idle and drops late or offline frames', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final manager = _MockShellManager();
+    final store = ClassicStore(manager);
+    final barrier = ValueNotifier(false);
+    final live = ClassicLiveController(
+      index: 0,
+      store: store,
+      hasModalBarrier: barrier,
+    )..setViewport(const Size(64, 64));
+    addTearDown(() {
+      live.dispose();
+      barrier.dispose();
+      store.dispose();
+      manager.dispose();
+      manager.api.close();
+    });
+    final backend = manager.api;
+    int requests() => backend.calls.where((c) => c.$4?['format'] == 'rgba').length;
+    var changes = 0;
+    live.addListener(() => changes++);
+    Future<void> waitForImage() async {
+      for (var i = 0; i < 80 && !live.state.drawn; i++) {
+        await t.pump(const Duration(milliseconds: 25));
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      }
+      expect(live.state.drawn, isTrue);
+      expect(live.currentLayout, 'landscape');
+    }
+
+      await t.pumpWidget(
+        ListenableBuilder(
+          listenable: live,
+          builder: (_, _) => RawImage(image: live.state.image),
+        ),
+      );
+      live.setRunning(true);
+      await waitForImage();
+      final image = live.state.image!;
+      final initialChanges = changes;
+      await t.pump(const Duration(milliseconds: 300));
+      expect(requests(), greaterThan(1));
+      expect(live.state.image, same(image));
+      expect(changes, initialChanges);
+      barrier.value = true;
+      final previousRequests = requests();
+      await t.pump(const Duration(seconds: 2));
+      expect(requests(), previousRequests);
+      backend.pauseRaw = Completer<void>();
+      barrier.value = false;
+      await t.pump(Duration.zero);
+      expect(requests(), previousRequests + 1);
+      var cancelled = false;
+      backend.rawCancelled!.then((_) => cancelled = true);
+      manager.viewSuspended.value = true;
+      await t.pump();
+      expect(cancelled, isTrue);
+      expect(live.state.image, isNull);
+      expect(image.debugDisposed, isTrue);
+      backend.pauseRaw!.complete();
+      backend.pauseRaw = null;
+      await t.pump();
+      expect(live.state.image, isNull);
+      manager.viewSuspended.value = false;
+      await waitForImage();
+      backend.offline = true;
+      await t.pump(const Duration(milliseconds: 300));
+      expect(live.state.image, isNull);
+      expect(live.currentLayout, isEmpty);
+      live.setRunning(false);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('cards do not rebuild for log events or idle clock ticks', (
+    t,
+  ) async {
+    final manager = _MockShellManager();
+    addTearDown(manager.api.close);
+    manager.seed(insts: [_inst(0)]);
+    await _pumpShell(t, manager);
+    await t.pumpAndSettle();
+    final card = find.byKey(const ValueKey('classic-card-0'));
+    final initial = t.widget(card);
+    expect(
+      manager.api.calls.where((c) => c.$1 == 'GET' && c.$2 == '/page-state'),
+      hasLength(1),
+    );
+    for (var i = 0; i < 40; i++) {
+      manager.logRevision.value++;
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(t.widget(card), same(initial));
+    expect(
+      manager.api.calls.where((c) => c.$2.endsWith('/screenshot')),
+      isEmpty,
+    );
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Classic progress resumes and stops after shutdown grace', (t) async {
     const progress = ClassicProgress(
       at: 0,
@@ -489,7 +648,7 @@ void main() {
       expect(find.text('ErrorBox'), findsOneWidget);
       expect(find.text('BrokenBox'), findsOneWidget);
 
-      // Online card fetched thumbnail and rendered Image.memory.
+      // The card paints its one decoded thumbnail outside the image cache.
       expect(
         manager.api.calls.any(
           (c) => c.$2 == '/instances/0/screenshot' && c.$4?['format'] == 'thumbnail',
@@ -497,10 +656,12 @@ void main() {
         isTrue,
       );
       final onlineCard = find.byKey(const ValueKey('classic-card-0'));
-      expect(
-        find.descendant(of: onlineCard, matching: find.byType(Image)),
-        findsOneWidget,
+      final picture = find.descendant(
+        of: onlineCard,
+        matching: find.byType(RawImage),
       );
+      expect(t.widget<RawImage>(picture).image?.width, 1);
+      expect(t.widget<RawImage>(picture).image?.height, 1);
 
       // Off card shows ClassicLandscape and Start button.
       final offlineCard = find.byKey(const ValueKey('classic-card-1'));

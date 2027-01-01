@@ -43,13 +43,16 @@ add_dependencies(${BINARY_NAME} flutter_assemble)
 
 target_link_libraries(${BINARY_NAME} PRIVATE shell32.lib)
 
-# Lightweight native top-level launcher stub (<bundle>\ModAVD-FlutterUI.exe)
+# Lightweight native top-level launcher stub (<bundle>\ModAVD.exe)
 # that starts ui\flutter\modavd_fluent.exe without cluttering the root folder.
 add_executable(ModAVD-FlutterUI WIN32
   "launcher_main.cpp"
   "Runner.rc"
   "runner.exe.manifest"
 )
+set_target_properties(ModAVD-FlutterUI PROPERTIES OUTPUT_NAME "ModAVD")
+target_compile_definitions(ModAVD-FlutterUI PRIVATE MODAVD_LAUNCHER)
+target_link_libraries(ModAVD-FlutterUI PRIVATE shell32.lib)
 apply_standard_settings(ModAVD-FlutterUI)
 target_compile_definitions(ModAVD-FlutterUI PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(ModAVD-FlutterUI PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

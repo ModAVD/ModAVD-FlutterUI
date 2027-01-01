@@ -21,6 +21,79 @@ Json _state(int port) => {
 };
 
 void main() {
+  test('fragmented screenshots respect byte limits, layout and cancellation', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final b = Backend.forLoopback(
+      Session.parse(_root, _state(server.port), windows: true),
+      () async => true,
+    );
+    const size = 512 * 256;
+    final body = Uint8List.fromList(List.generate(size, (i) => i % 251));
+    final halfSent = Completer<void>(), finish = Completer<void>();
+    final sub = server.listen((req) async {
+      final route = req.uri.queryParameters['after'];
+      final res = req.response..bufferOutput = false;
+      res.headers.contentType = ContentType.binary;
+      res.headers.set('X-Shot-Width', '128');
+      res.headers.set('X-Shot-Height', '256');
+      res.headers.set('X-Shot-Stride', '512');
+      res.headers.set('X-Shot-Rotation', '90');
+      res.headers.set('X-Shot-Frame', 'fresh');
+      if (route == 'fixed') res.contentLength = size;
+      try {
+        for (var i = 0; i < size; i += 16384) {
+          res.add(Uint8List.sublistView(body, i, i + 16384));
+          await res.flush();
+          if (route == 'short' && i == 32768) break;
+          if (route == 'cancel' && i == 49152) {
+            halfSent.complete();
+            await finish.future;
+            break;
+          }
+        }
+        if (route == 'extra') res.add([99]);
+        await res.close();
+      } on IOException {
+        // An intentionally cancelled or over-budget read can close the socket.
+      }
+    });
+    addTearDown(() async {
+      if (!finish.isCompleted) finish.complete();
+      b.close();
+      await sub.cancel();
+      await server.close(force: true);
+    });
+    final abort = Completer<void>();
+    final streamed = await b.captureLive(0, abort.future, null);
+    expect(streamed.data, body);
+    expect(streamed.turns, -1);
+    final fixed = await b.captureClassicLive(0, abort.future, 'fixed');
+    expect(fixed.data, body);
+    Matcher fault(ManagerFault fault) => throwsA(
+      isA<Problem>().having((p) => p.fault, 'fault', fault),
+    );
+    await expectLater(
+      b.captureClassicLive(0, abort.future, 'short'),
+      fault(ManagerFault.unsupportedSnapshot),
+    );
+    await expectLater(
+      b.captureLive(0, abort.future, 'extra'),
+      fault(ManagerFault.responseTooLarge),
+    );
+    final oversized = await b.getBinary(
+      '/instances/0/screenshot',
+      query: {'after': 'extra'},
+      maxBytes: size + 1,
+    );
+    expect(oversized.bytes.length, size + 1);
+    expect(oversized.bytes.last, 99);
+    expect(Uint8List.sublistView(oversized.bytes, 0, size), body);
+    final canceled = b.captureClassicLive(0, abort.future, 'cancel');
+    await halfSent.future.timeout(const Duration(seconds: 2));
+    abort.complete();
+    await expectLater(canceled.timeout(const Duration(seconds: 2)), throwsA(isNot(isA<TimeoutException>())));
+  });
+
   test('Backend HTTP helpers: getBinary, postBytes, postMultipartFiles, delete, put, patch, query lists', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final b = Backend.forLoopback(
@@ -253,7 +326,7 @@ void main() {
       if (req.uri.path == '/api/events') {
         sseRes = req.response;
         req.response.bufferOutput = false;
-        req.response.headers.contentType = ContentType('text', 'event-stream');
+        req.response.headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8');
         req.response.write(':ok\r\n\r\n');
         await req.response.flush();
         return;
@@ -311,13 +384,47 @@ void main() {
     await sseRes!.flush();
     expect(await appsEvent.future.timeout(const Duration(seconds: 3)), 2);
 
+    final revision = manager.logRevision.value;
     for (var i = 0; i < 605; i++) {
       sseRes!.write('event: log\r\ndata: {"time":"t$i","level":"info","msg":"m$i"}\r\n\r\n');
     }
     await sseRes!.flush();
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    Future<void> awaitLogs(int target) async {
+      final done = Completer<void>();
+      void check() {
+        if (manager.logRevision.value >= target && !done.isCompleted) done.complete();
+      }
+      manager.logRevision.addListener(check);
+      try {
+        check();
+        await done.future.timeout(const Duration(seconds: 5));
+      } finally {
+        manager.logRevision.removeListener(check);
+      }
+    }
+    await awaitLogs(revision + 605);
     expect(manager.structuredLogs.length, 505);
     expect(manager.structuredLogs.first.msg, 'm100');
+
+    final previous = manager.structuredLogs;
+    final big = '行' * 80000;
+    for (var i = 0; i < 8; i++) {
+      final log = jsonEncode({'msg': '$i $big Bearer secret-$i'});
+      sseRes!.write('event: log\ndata: $log\n\n');
+    }
+    final large = jsonEncode({'msg': '${'=' * 131070}🚀${'z' * 3000}'});
+    sseRes!.write('event: log\ndata: $large\n\n');
+    await sseRes!.flush();
+    await awaitLogs(revision + 614);
+    final retained = manager.structuredLogs;
+    expect(previous.first.msg, 'm100');
+    expect(retained.length, inInclusiveRange(2, 6));
+    expect(retained.fold<int>(0, (n, e) => n + e.msg.length), lessThanOrEqualTo(512 << 10));
+    expect(retained.last.msg, endsWith('…'));
+    expect(retained.last.msg.runes, isNot(contains(0xd83d)));
+    expect(retained[retained.length - 2].msg, endsWith('[***]'));
+    expect(retained.any((e) => e.msg.contains('secret-')), isFalse);
+    expect(manager.logs.join(), isNot(contains('secret-')));
 
     // putPageState round-trip
     await manager.putPageState({'fps': 60});

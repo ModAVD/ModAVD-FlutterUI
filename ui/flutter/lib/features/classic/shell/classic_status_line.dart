@@ -363,7 +363,12 @@ class ClassicStatusLinePill extends StatelessWidget {
   final ClassicStatusLineController controller;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([controller, notices]),
+    builder: (context, _) => _pill(context),
+  );
+
+  Widget _pill(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final raw = notices.collect(l10n, handlers);
     final count = store.instances.length;

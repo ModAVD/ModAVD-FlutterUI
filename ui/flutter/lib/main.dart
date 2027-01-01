@@ -7,6 +7,7 @@ import 'dart:ui' as viewer_ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/gestures.dart'
     show kPrimaryMouseButton, kDoubleTapTimeout, kDoubleTapTouchSlop;
 import 'package:flutter/services.dart'
@@ -376,6 +377,15 @@ class _LauncherState extends State<Launcher> {
       final rawColors = a.length > 6 && a[6] is Map
           ? a[6] as Map<Object?, Object?>
           : null;
+      if (zoomed == _zoomed &&
+          hover == _maxHover &&
+          pressed == _maxPressed &&
+          active == _windowActive &&
+          osHc == _osHighContrast &&
+          backdrop == _backdropActive &&
+          mapEquals(rawColors, _rawSystemColors)) {
+        return null;
+      }
       setState(() {
         _zoomed = zoomed;
         _maxHover = hover;
@@ -1447,11 +1457,7 @@ class ShellState extends State<Shell>
     );
   }
 
-  Widget _classicShell(
-    BuildContext context, {
-    required Widget scene,
-    bool editing = false,
-  }) => ClassicShell(
+  Widget _classicShell(Widget? editor) => ClassicShell(
     manager: m,
     customFrame: widget.customFrame,
     zoomed: zoomed,
@@ -1468,7 +1474,7 @@ class ShellState extends State<Shell>
     onWindowCommand: window,
     onThemeStyleChanged: widget.onThemeStyleChanged,
     connectBuilder: (_) => WorkspaceBody(child: connectPage()),
-    activeEditor: editing ? scene : null,
+    activeEditor: editor,
   );
 
   @override
@@ -1501,9 +1507,36 @@ class ShellState extends State<Shell>
   Widget _currentPage(BuildContext context) {
     _scheduleTitleBarMetrics();
     final width = MediaQuery.sizeOf(context).width;
+    // A style change can also switch the workspace without a manager event.
     final tokens = context.tokens;
     final editor = _editorInline ? null : _editorBuilder;
-    final editing = editor != null;
+    final editorScene = editor != null
+        ? FocusScope(
+            node: _editorShortcutsFocus,
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                _closeEditor(null);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: editor(context, (result) {
+              _closeEditor(result);
+            }),
+          )
+        : null;
+    if (m.cardWorkspace) {
+      if (_railDocked) _syncRail(false, false);
+      if (_inspectorSession != null || _inspectorRow != null) {
+        _resizeInspector(null, selected: null, animate: false);
+        _inspectorSession = null;
+      }
+      return _classicShell(editorScene);
+    }
+
+    final editing = editorScene != null;
     final hasRail = !editing && m.connected;
     final docked = width >= _railDockWidth;
     final overlay = hasRail && !docked && _overlayRail;
@@ -1548,29 +1581,9 @@ class ShellState extends State<Shell>
           : 0,
       identity: route,
     );
-    final scene = editing
-        ? FocusScope(
-            node: _editorShortcutsFocus,
-            autofocus: true,
-            onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                _closeEditor(null);
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: editor(context, (result) {
-              _closeEditor(result);
-            }),
-          )
-        : m.connected
-        ? _pageBody()
-        : WorkspaceBody(child: connectPage());
-
-    if (m.cardWorkspace) {
-      return _classicShell(context, scene: scene, editing: editing);
-    }
+    final scene =
+        editorScene ??
+        (m.connected ? _pageBody() : WorkspaceBody(child: connectPage()));
 
     // One shell, even for an editor or the connection screen. The content
     // outlet never hosts two live pages; the title bar never enters the scene.

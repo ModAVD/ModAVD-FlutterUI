@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../backend.dart';
+import '../../../domain/instance_target.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../presentation/live_frame_fit.dart';
 import '../state/classic_apps_store.dart';
 import '../state/classic_boot_gate.dart';
 import '../state/classic_card_look.dart';
@@ -114,16 +115,18 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
   int _showSince = -1000000;
 
   // Thumbnail polling state
-  Uint8List? _shotBytes;
+  final _shot = ValueNotifier<DecodedViewerFrame?>(null);
+  late InstanceTarget _target;
+  double _dpr = 1;
+  bool _routeCurrent = true;
   String? _frameId;
-  bool _shotPortrait = false;
-  bool _inflight = false;
-  bool _held409 = false;
-  Json? _heldListSnapshot;
+  Size? _requestedBounds;
+  Record? _heldSnapshot;
   int _failCount = 0;
   int _lastShotAt = 0;
   int _nextShotAt = 0;
-  Timer? _tickTimer;
+  Timer? _shotTimer;
+  int? _scheduledAt;
   Timer? _etaTimer;
   Completer<void>? _shotAbort;
   bool _cardHovered = false;
@@ -134,89 +137,112 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
   bool get _pictured => widget.tile.size != 'S' && widget.tile.size != 'R';
   bool get _isFocusHost => widget.tile.size == 'F';
 
-  bool get _shotAllowed {
-    final v = widget.cardLook.viewState(widget.inst, widget.store);
-    return widget.inst['status'] == 'online' && v.key != 'stopping';
-  }
+  bool get _suspended => widget.store.manager.viewSuspended.value;
+  bool get _live => widget.store.info?['live_screenshots'] != false;
+  Record get _snapshot =>
+      (widget.store.manager.listSnapshot, widget.store.instances);
 
   @override
   void initState() {
     super.initState();
-    _syncButtonSettle(initial: true);
-    _tickTimer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
-    _syncEtaTimer();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _tick();
-    });
+    _target = InstanceTarget.capture(
+      widget.store.manager.sessionKey,
+      widget.inst,
+    );
+    widget.store.manager.viewSuspended.addListener(_onSuspension);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _dpr = MediaQuery.devicePixelRatioOf(context);
+    _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _syncPolling();
   }
 
   @override
   void didUpdateWidget(ClassicCardWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncButtonSettle(initial: false);
-    _syncEtaTimer();
-    if (!_pictured || !_shotAllowed) {
-      _dropShot();
-      _failCount = 0;
-      _nextShotAt = 0;
-      _held409 = false;
-      _heldListSnapshot = null;
-    } else if (_shotAllowed && _shotBytes == null && !_isFocusHost) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tick();
-      });
+    if (oldWidget.store.manager != widget.store.manager) {
+      oldWidget.store.manager.viewSuspended.removeListener(_onSuspension);
+      widget.store.manager.viewSuspended.addListener(_onSuspension);
     }
-    if (oldWidget.inst['status'] != widget.inst['status'] && _shotAllowed) {
-      _held409 = false;
+    final owner = widget.store.manager.sessionKey;
+    if (!_target.matches(owner, widget.inst, sameProcess: true)) {
+      _target = InstanceTarget.capture(owner, widget.inst);
+      _resetShot();
     }
+    _syncPolling();
+  }
+
+  void _onSuspension() {
+    _syncPolling();
+    if (!_suspended) setState(() {});
   }
 
   @override
   void dispose() {
-    _tickTimer?.cancel();
+    widget.store.manager.viewSuspended.removeListener(_onSuspension);
     _etaTimer?.cancel();
-    _completeShotAbort();
+    _cancelShot();
+    _shot.value?.image.dispose();
+    _shot.dispose();
     super.dispose();
   }
 
-  void _completeShotAbort() {
-    final abort = _shotAbort;
+  void _cancelShot() {
+    _shotTimer?.cancel();
+    _shotTimer = null;
+    _scheduledAt = null;
+    _shotAbort?.complete();
     _shotAbort = null;
-    if (abort != null && !abort.isCompleted) {
-      abort.complete();
-    }
   }
 
-  void _syncEtaTimer() {
-    final v = widget.cardLook.viewState(widget.inst, widget.store);
-    final creating = v.key == 'creating';
-    if (creating && _etaTimer == null) {
-      _etaTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+  void _syncPolling() {
+    final view = widget.cardLook.viewState(widget.inst, widget.store);
+    final visible = widget.visible && !_suspended;
+    if (visible && view.key == 'creating') {
+      _etaTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
-    } else if (!creating && _etaTimer != null) {
+    } else {
       _etaTimer?.cancel();
       _etaTimer = null;
     }
-  }
-
-  void _syncButtonSettle({required bool initial}) {
-    final v = widget.cardLook.viewState(widget.inst, widget.store);
-    final gate = ClassicBootGate.bootGate(
-      widget.inst,
-      check: widget.store.check,
-      list: widget.store.list,
-    );
-    if (initial) {
-      _lastPowerAct = null;
-      _lastShowAct = null;
+    if (!visible ||
+        _isFocusHost ||
+        !_pictured ||
+        widget.inst['status'] != 'online' ||
+        view.key == 'stopping') {
+      _resetShot();
+      return;
     }
-    if (v.key == 'offline' && _held409) {
-      _held409 = false;
+    if (!_routeCurrent ||
+        widget.inDialog ||
+        !widget.store.manager.live ||
+        widget.store.manager.expired ||
+        (!_live && !widget.windowActive)) {
+      _cancelShot();
+      return;
     }
-    if (gate == null && _held409 && !identical(_heldListSnapshot, widget.store.list)) {
-      _held409 = false;
+    if (_shotAbort != null) return;
+    if (_heldSnapshot != null) {
+      if (_heldSnapshot == _snapshot) return;
+      _heldSnapshot = null;
     }
+    // No periodic wakeups for offline cards or while a request is in flight.
+    final due = !widget.windowActive && _failCount == 0
+        ? math.max(_nextShotAt, _lastShotAt + _shotEveryUnfocusedMs)
+        : _nextShotAt;
+    if (_scheduledAt == due) return;
+    _shotTimer?.cancel();
+    _scheduledAt = due;
+    final delay = math.max(0, due - DateTime.now().millisecondsSinceEpoch);
+    _shotTimer = Timer(Duration(milliseconds: delay), () {
+      _scheduledAt = null;
+      _shotTimer = null;
+      unawaited(_shoot());
+    });
   }
 
   void _trackActionAct(String powerAct, String showAct) {
@@ -235,123 +261,102 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
     }
   }
 
-  void _dropShot() {
-    _completeShotAbort();
-    _frameId = null;
-    if (_shotBytes != null || _shotPortrait) {
-      _shotBytes = null;
-      _shotPortrait = false;
+  void _replaceShot(DecodedViewerFrame? next) {
+    final old = _shot.value;
+    _shot.value = next;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.image.dispose());
     }
   }
 
-  void _tick() {
-    if (!mounted) return;
-    if (_isFocusHost || !_pictured || !_shotAllowed || _inflight || !widget.visible) {
-      return;
-    }
-    if (widget.inDialog) return;
-    final live = widget.store.info?['live_screenshots'] != false;
-    if (!live && !widget.windowActive) return;
-    if (_held409 && identical(_heldListSnapshot, widget.store.list)) return;
+  void _resetShot() {
+    _cancelShot();
+    _frameId = null;
+    _heldSnapshot = null;
+    _requestedBounds = null;
+    _failCount = _lastShotAt = _nextShotAt = 0;
+    _replaceShot(null);
+  }
 
-    final now = DateTime.now().millisecondsSinceEpoch;
-    var due = _nextShotAt;
-    if (!widget.windowActive && _failCount == 0) {
-      due = math.max(_nextShotAt, _lastShotAt + _shotEveryUnfocusedMs);
-    }
-    if (now >= due) {
-      unawaited(_shoot());
-    }
+  Size get _physicalBounds {
+    final tile = widget.tile;
+    return Size(tile.w, math.max(1.0, tile.h - tile.foot - tile.deck)) * _dpr;
   }
 
   Future<void> _shoot() async {
-    final b = widget.store.api;
-    if (b == null || _inflight) return;
-    _inflight = true;
-    _held409 = false;
-    _completeShotAbort();
+    final store = widget.store;
+    final api = store.api;
+    if (api == null || _shotAbort != null) return;
     final abort = _shotAbort = Completer<void>();
-    var ok = false;
-
+    bool current() =>
+        mounted &&
+        identical(abort, _shotAbort) &&
+        _target.matches(
+          store.manager.sessionKey,
+          widget.inst,
+          sameProcess: true,
+        );
     try {
-      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-      final cssEdge = _shotPortrait
-          ? math.max(120.0, widget.tile.h - widget.tile.foot - widget.tile.deck)
-          : math.max(120.0, widget.tile.w);
-      final edge = math.min(1024, (cssEdge * dpr).ceil());
-      final live = widget.store.info?['live_screenshots'] != false;
-
-      final res = await b.classicThumbnailFrame(
-        _index,
-        abort.future,
-        edge: live ? edge : null,
-        after: live ? _frameId : null,
-      );
-      if (!mounted || abort.isCompleted) return;
-
-      if (res.offline) {
-        _held409 = true;
-        _heldListSnapshot = widget.store.list;
-        setState(_dropShot);
-        ok = true;
-        return;
-      }
-      if (res.png == null) {
-        // 204 Not Modified
-        ok = true;
-        return;
-      }
-      if (!_shotAllowed) return;
-
-      // Decode off-screen to validate image dimensions & portrait orientation
-      final codec = await ui.instantiateImageCodec(res.png!);
-      final frame = await codec.getNextFrame();
-      final portrait = frame.image.height > frame.image.width;
-      frame.image.dispose();
-      codec.dispose();
-
-      if (!mounted || !_shotAllowed || abort.isCompleted) return;
-      ok = true;
-      setState(() {
-        _shotBytes = res.png;
-        _shotPortrait = portrait;
-        _frameId = res.frame;
-      });
-    } catch (_) {
-      // Back off below
-    } finally {
-      if (identical(_shotAbort, abort)) {
-        _inflight = false;
-        final now = DateTime.now().millisecondsSinceEpoch;
-        if (ok) {
-          _failCount = 0;
-          _lastShotAt = now;
-          final live = widget.store.info?['live_screenshots'] != false;
-          _nextShotAt = now + (live ? _shotEveryMs : 5000);
-        } else {
-          if (mounted) {
-            setState(() {
-              _dropShot();
-              _failCount++;
-            });
-          } else {
-            _dropShot();
-            _failCount++;
-          }
-          _nextShotAt =
-              now + math.min(30000, 2000 * (1 << math.min(_failCount, 4)));
+      await store.thumbnails.run(current, () async {
+        final bounds = _physicalBounds;
+        final last = _shot.value;
+        final portrait = last != null && last.fit.height > last.fit.width;
+        final edge = math.min(
+          1024,
+          math.max(
+            (120 * _dpr).ceil(),
+            (portrait ? bounds.height : bounds.width).ceil(),
+          ),
+        );
+        final res = await api.classicThumbnailFrame(
+          _index,
+          abort.future,
+          edge: _live ? edge : null,
+          after: _live && _requestedBounds == bounds ? _frameId : null,
+        );
+        if (!current()) return;
+        if (res.offline) {
+          _heldSnapshot = _snapshot;
+          _frameId = null;
+          if (_shot.value != null) setState(() => _replaceShot(null));
+          return;
         }
+        if (res.png case final bytes?) {
+          final picture = await decodePngInBounds(bytes, bounds);
+          if (!current()) {
+            picture.image.dispose();
+            return;
+          }
+          _frameId = res.frame;
+          _requestedBounds = bounds;
+          _replaceShot(picture);
+          if (last == null) setState(() {});
+        }
+        _failCount = 0;
+        _lastShotAt = DateTime.now().millisecondsSinceEpoch;
+        _nextShotAt = _lastShotAt + (_live ? _shotEveryMs : 5000);
+      });
+    } on Object {
+      if (!current()) return;
+      _frameId = null;
+      _failCount++;
+      if (_shot.value != null || _failCount == 2) {
+        setState(() => _replaceShot(null));
+      }
+      _nextShotAt =
+          DateTime.now().millisecondsSinceEpoch +
+          math.min(30000, 2000 * (1 << math.min(_failCount, 4)));
+    } finally {
+      if (mounted && identical(abort, _shotAbort)) {
+        _shotAbort = null;
+        _syncPolling();
       }
     }
   }
 
   void _retryShot() {
-    setState(() {
-      _failCount = 0;
-      _nextShotAt = 0;
-      _held409 = false;
-    });
-    _tick();
+    setState(_resetShot);
+    _syncPolling();
   }
 
   @override
@@ -368,7 +373,7 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
       check: store.check,
       list: store.list,
     );
-    final hasPic = _shotBytes != null;
+    final hasPic = _shot.value != null;
     final isLive = v.key == 'online' && _pictured && !hasPic && !_isFocusHost;
     final s = widget.cardLook.look(
       l10n,
@@ -628,7 +633,7 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
       return widget.liveStageBuilder!(context, inst, tile);
     }
 
-    final hasShot = showShot && _shotBytes != null;
+    final hasShot = showShot && _shot.value != null;
     final screenAct = isStrip
         ? 'swap'
         : s.screen.isNotEmpty
@@ -666,25 +671,27 @@ class _ClassicCardWidgetState extends State<ClassicCardWidget> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Landscape behind screenshot
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 100),
-                opacity: hasShot ? 0.0 : 1.0,
-                child: ClassicLandscape(
-                  seed: _index,
-                  light: light,
-                ),
-              ),
               if (hasShot)
-                Container(
-                  color: _shotPortrait ? const Color(0xFF000000) : t.screen,
-                  child: Image.memory(
-                    _shotBytes!,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.medium,
+                RepaintBoundary(
+                  child: ValueListenableBuilder(
+                    valueListenable: _shot,
+                    builder: (_, frame, _) {
+                      if (frame == null) return const SizedBox.shrink();
+                      return ColoredBox(
+                        color: frame.fit.height > frame.fit.width
+                            ? const Color(0xFF000000)
+                            : t.screen,
+                        child: RawImage(
+                          image: frame.image,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                        ),
+                      );
+                    },
                   ),
-                ),
+                )
+              else
+                ClassicLandscape(seed: _index, light: light),
               // Sun / power / alert orb
               if (!hasShot && s.st != 'on')
                 Positioned(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -24,4 +25,32 @@ abstract interface class GallerySource implements InstanceSource {
     String? after,
   });
   Future<Uint8List> captureManually(int index);
+}
+
+/// Bound simultaneous thumbnail work, including the decoder on classic cards.
+final class ThumbnailQueue {
+  var _active = 0;
+  final _pending = <Completer<void>>[];
+
+  Future<T?> run<T>(
+    bool Function() eligible,
+    Future<T> Function() fetch,
+  ) async {
+    if (_active >= 2) {
+      final slot = Completer<void>();
+      _pending.add(slot);
+      await slot.future;
+    } else {
+      _active++;
+    }
+    try {
+      return eligible() ? await fetch() : null;
+    } finally {
+      if (_pending.isEmpty) {
+        _active--;
+      } else {
+        _pending.removeAt(0).complete();
+      }
+    }
+  }
 }

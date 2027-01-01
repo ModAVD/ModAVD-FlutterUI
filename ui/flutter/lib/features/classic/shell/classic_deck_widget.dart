@@ -1,10 +1,10 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../../domain/values.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../classic_app_icon.dart';
 import '../state/classic_apps_store.dart';
 import '../state/classic_card_look.dart';
 import '../state/classic_icons.dart';
@@ -12,100 +12,6 @@ import '../state/classic_inst_rows.dart';
 import '../state/classic_store.dart';
 import '../state/classic_tokens.dart';
 import 'classic_context_menu.dart';
-
-/// App icon (`app-ic` in `app.css` / `apps.js`): 28% rounded image cached from
-/// `/api/app-icons/{hash}`, or letter glyph fallback on `--well-2`.
-class ClassicAppIcon extends StatefulWidget {
-  const ClassicAppIcon({
-    super.key,
-    required this.app,
-    required this.appsStore,
-    this.size = 28.0,
-    this.fontSize = 13.0,
-  });
-
-  final Json app;
-  final ClassicAppsStore appsStore;
-  final double size;
-  final double fontSize;
-
-  @override
-  State<ClassicAppIcon> createState() => _ClassicAppIconState();
-}
-
-class _ClassicAppIconState extends State<ClassicAppIcon> {
-  Uint8List? _bytes;
-  String _loadedHash = '';
-
-  void _syncIcon() {
-    final hash = val(widget.app['icon']);
-    if (hash == _loadedHash) return;
-    _loadedHash = hash;
-    _bytes = null;
-    if (hash.isEmpty) return;
-    widget.appsStore.getIconBytes(hash).then((bytes) {
-      if (!mounted || val(widget.app['icon']) != hash) return;
-      if (bytes != null) {
-        setState(() => _bytes = bytes);
-      }
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncIcon();
-  }
-
-  @override
-  void didUpdateWidget(ClassicAppIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncIcon();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ClassicTokensScope.of(context);
-    final radius = BorderRadius.circular(widget.size * 0.28);
-
-    if (_bytes != null) {
-      return ClipRRect(
-        borderRadius: radius,
-        child: Image.memory(
-          _bytes!,
-          width: widget.size,
-          height: widget.size,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _letterBox(t, radius),
-        ),
-      );
-    }
-    return _letterBox(t, radius);
-  }
-
-  Widget _letterBox(ClassicTokens t, BorderRadius radius) {
-    return Container(
-      width: widget.size,
-      height: widget.size,
-      decoration: BoxDecoration(
-        color: t.well2,
-        borderRadius: radius,
-        border: t.highContrast ? Border.all(color: t.line2) : null,
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        ClassicAppsStore.letterFor(widget.app),
-        style: t.textStyle(
-          size: widget.fontSize,
-          weight: FontWeight.w600,
-          color: t.ink2,
-          height: 1.0,
-        ),
-      ),
-    );
-  }
-}
 
 /// Pinned app deck bar at the bottom of `X` / hero cards (`deck.js`).
 class ClassicDeckWidget extends StatefulWidget {
@@ -210,7 +116,7 @@ class _ClassicDeckWidgetState extends State<ClassicDeckWidget> {
         checked: pinned.any((x) => x['package'] == pkg),
         lead: ClassicAppIcon(
           app: app,
-          appsStore: widget.appsStore,
+          apps: widget.appsStore,
           size: 26,
           fontSize: 12,
         ),
@@ -396,7 +302,7 @@ class _DeckAppButtonState extends State<_DeckAppButton>
       ),
       child: ClassicAppIcon(
         app: widget.app,
-        appsStore: widget.appsStore,
+        apps: widget.appsStore,
         size: widget.isHigh ? 46 : 26,
         fontSize: widget.isHigh ? 18 : 12,
       ),

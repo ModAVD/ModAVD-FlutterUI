@@ -18,7 +18,7 @@ import 'package:modavd_fluent/backend.dart';
 import 'package:modavd_fluent/main.dart' show Device, Launcher, ShellState;
 import 'package:modavd_fluent/presentation/navigation.dart';
 
-import 'windows_frame_bench.dart' show FrameFixture;
+import 'windows_frame_bench.dart' show FrameFixture, fixturePng;
 
 const _timeout = Duration(seconds: 5);
 typedef _Json = Map<String, dynamic>;
@@ -74,30 +74,6 @@ class _Screen extends Backend {
     reads++;
     if (after == null) pictures++;
     return (png: after == null ? bytes : null, frame: 'heap-fixture');
-  }
-}
-
-Future<Uint8List> _picture() async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  for (var i = 0; i < 20; i++) {
-    canvas.drawRect(
-      Rect.fromLTWH(0, 96.0 * i, 1080, 96),
-      Paint()..color = Color(0xff141412 + i * 0x060808),
-    );
-  }
-  final picture = recorder.endRecording();
-  try {
-    final image = await picture.toImage(1080, 1920);
-    try {
-      return Uint8List.sublistView(
-        (await image.toByteData(format: ui.ImageByteFormat.png))!,
-      );
-    } finally {
-      image.dispose();
-    }
-  } finally {
-    picture.dispose();
   }
 }
 
@@ -442,6 +418,12 @@ Future<void> _run(
     }
 
     if (attribution) {
+      // Isolate the native swap chain, engine and driver from the widget tree.
+      runApp(const ColoredBox(color: Color(0xff202020)));
+      await binding.endOfFrame;
+      await delay(800);
+      await hold('emptySurface');
+
       // Same native window, Fluent theme and Latin UI font. Intentionally no
       // launcher navigation, repository, preview data or custom shell state.
       runApp(
@@ -457,7 +439,7 @@ Future<void> _run(
       await delay(800);
       await hold('emptyFluent');
     }
-    fixture = _Model(await _picture());
+    fixture = _Model(await fixturePng());
     runApp(Launcher(manager: fixture, shell: key));
     await binding.endOfFrame;
     await delay(800);

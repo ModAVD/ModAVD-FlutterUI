@@ -196,6 +196,11 @@ class _ClassicPaneAppsState extends State<ClassicPaneApps> {
       );
     }
 
+    Widget appList(List<Json> apps) => SliverList.builder(
+      itemCount: apps.length,
+      itemBuilder: (_, i) => appTile(apps[i], divider: i > 0),
+    );
+
     return ClassicPaneScaffold(
       svc: widget.svc,
       title: l10n.clPageApps,
@@ -274,9 +279,6 @@ class _ClassicPaneAppsState extends State<ClassicPaneApps> {
                 ],
               ),
               children: [
-                if (userApps.isNotEmpty)
-                  for (var k = 0; k < userApps.length; k++)
-                    appTile(userApps[k], divider: k > 0),
                 if (waits)
                   ClassicMeter(
                     progress: classicRoamingProgress(l10n.clAppReading),
@@ -308,22 +310,33 @@ class _ClassicPaneAppsState extends State<ClassicPaneApps> {
               ],
             ),
           ),
-          ClassicSection(
-            children: [
-              if (sysApps.isNotEmpty)
+        ],
+      ),
+      slivers: [
+        if (userApps.isNotEmpty) appList(userApps),
+        if (sysApps.isNotEmpty)
+          SliverToBoxAdapter(
+            child: ClassicSection(
+              children: [
                 ClassicFoldRow(
                   title: l10n.clAppSys,
                   value: l10n.clAppCount(sysApps.length),
                   open: _sysOpen,
                   onToggle: (open) => setState(() => _sysOpen = open),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var k = 0; k < sysApps.length; k++)
-                        appTile(sysApps[k], divider: k > 0),
-                    ],
-                  ),
+                  child: null,
                 ),
+              ],
+            ),
+          ),
+        if (_sysOpen && sysApps.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 2, bottom: 10),
+            sliver: appList(sysApps),
+          ),
+        SliverToBoxAdapter(
+          child: ClassicSection(
+            topPadding: sysApps.isEmpty ? null : 0,
+            children: [
               ClassicFoldRow(
                 title: l10n.clAppByPkg,
                 open: _byPkgOpen,
@@ -370,8 +383,8 @@ class _ClassicPaneAppsState extends State<ClassicPaneApps> {
               if (can.act == 'start') ClassicTip(l10n.clAppBootTip),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

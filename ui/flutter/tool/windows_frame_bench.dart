@@ -1,6 +1,7 @@
 // Build in a disposable output tree, never package this target:
 //   flutter build windows --profile --no-pub -t tool/windows_frame_bench.dart
 //   modavd_fluent.exe --bench [refreshHz]
+//   modavd_fluent.exe --classic [refreshHz]
 // Linux: flutter build linux --release --no-pub -t tool/windows_frame_bench.dart
 //   build/linux/x64/release/bundle/modavd_fluent --bench
 // Compare matching mode, display, DPR, window, focus and workload counts.
@@ -9,17 +10,25 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show Uint32List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderImage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:modavd_fluent/backend.dart';
+import 'package:modavd_fluent/brand.dart' show ModAvdThemeStyle;
+import 'package:modavd_fluent/features/classic/panes/classic_pane_apps.dart';
+import 'package:modavd_fluent/features/classic/shell/classic_desk_view.dart';
+import 'package:modavd_fluent/features/classic/state/classic_pane_controller.dart';
 import 'package:modavd_fluent/main.dart' show Launcher, ShellState;
 import 'package:modavd_fluent/model.dart' show JobSource;
 import 'package:modavd_fluent/presentation/navigation.dart';
 
 import 'motion_preview.dart';
+
+part 'classic_frame_fixture.dart';
 
 class FrameFixture extends MotionPreviewManager {
   FrameFixture(this.image) : super(probeFrames: false) {
@@ -145,11 +154,15 @@ Map<String, Object?> frameStats(Iterable<ui.FrameTiming> sample, double hz) {
   Map<String, int>? stats(List<int> us, {double? limit}) {
     if (us.isEmpty) return null;
     us.sort();
+    final sum = us.fold<int>(0, (sum, value) => sum + value);
     return {
+      'mean': (sum / us.length).round(),
       'p50': us[(us.length * .50).ceil() - 1],
+      'p90': us[(us.length * .90).ceil() - 1],
       'p95': us[(us.length * .95).ceil() - 1],
+      'p99': us[(us.length * .99).ceil() - 1],
       'max': us.last,
-      'sum': us.fold(0, (sum, value) => sum + value),
+      'sum': sum,
       'over': us.where((value) => value > (limit ?? budget)).length,
     };
   }
@@ -170,10 +183,16 @@ Map<String, Object?> frameStats(Iterable<ui.FrameTiming> sample, double hz) {
 Future<Map<String, Object?>> _run(
   WidgetsBinding binding,
   double? override,
+  bool classic,
 ) async {
   final shell = GlobalKey<ShellState>();
-  final png = await rootBundle.load('assets/modavd-icon-256.png');
-  final fixture = FrameFixture(Uint8List.sublistView(png));
+  final fixture = classic
+      ? _ClassicFixture(await fixturePng())
+      : FrameFixture(
+          Uint8List.sublistView(
+            await rootBundle.load('assets/modavd-icon-256.png'),
+          ),
+        );
   PaintingBinding.instance.imageCache
     ..maximumSize = 20
     ..maximumSizeBytes = 8 << 20;
@@ -218,6 +237,8 @@ Future<Map<String, Object?>> _run(
       final beginFrame = binding.platformDispatcher.frameData.frameNumber;
       final started = DateTime.now().toUtc();
       final first = fixture.initial, same = fixture.unchanged;
+      final raw = fixture is _ClassicFixture ? fixture.source.rawPictures : 0;
+      final icons = fixture is _ClassicFixture ? fixture.source.iconReads : 0;
       await action();
       final end = await fence();
       phases[name] = {
@@ -229,6 +250,12 @@ Future<Map<String, Object?>> _run(
         'stopUtc': DateTime.now().toUtc().toIso8601String(),
         'imageReads': fixture.initial - first,
         'unchangedReads': fixture.unchanged - same,
+        if (fixture is _ClassicFixture) ...{
+          'rawPictures': fixture.source.rawPictures - raw,
+          'iconReads': fixture.source.iconReads - icons,
+          'mountedImageBytes': _mountedImageBytes(binding),
+          'cacheBytes': PaintingBinding.instance.imageCache.currentSizeBytes,
+        },
       };
     }
 
@@ -244,12 +271,16 @@ Future<Map<String, Object?>> _run(
         }
       });
     }
-    await exercise(
-      state,
-      fixture,
-      phase,
-      wait: (ms) => Future<void>.delayed(Duration(milliseconds: ms)),
-    );
+    if (fixture is _ClassicFixture) {
+      await fixture.exercise(binding, phase);
+    } else {
+      await exercise(
+        state,
+        fixture,
+        phase,
+        wait: (ms) => Future<void>.delayed(Duration(milliseconds: ms)),
+      );
+    }
     int vsync(ui.FrameTiming f) =>
         f.timestampInMicroseconds(ui.FramePhase.vsyncStart);
     // A clean final marker may not be rasterized at all. Wait through the
@@ -278,6 +309,8 @@ Future<Map<String, Object?>> _run(
       'pid': pid,
       'phaseClock': numbered ? 'frameNumber' : 'vsync',
       'received': timings.length,
+      if (timings.isNotEmpty)
+        'firstFrameUs': timings.first.totalSpan.inMicroseconds,
       'firstVsyncUs': timings.isEmpty ? null : vsync(timings.first),
       'lastVsyncUs': timings.isEmpty ? null : vsync(timings.last),
       'physicalPixels': [size.width, size.height],
@@ -305,11 +338,17 @@ Future<void> main(List<String> args) async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   final file = File('front-frame-$pid.json');
   try {
-    if (args.isEmpty || args.first != '--bench' || args.length > 2) {
-      throw ArgumentError('Expected --bench [refreshHz]');
+    if (args.isEmpty ||
+        !{'--bench', '--classic'}.contains(args.first) ||
+        args.length > 2) {
+      throw ArgumentError('Expected --bench or --classic [refreshHz]');
     }
     final hz = args.length == 2 ? double.parse(args.last) : null;
-    final report = await _run(binding, hz).timeout(const Duration(seconds: 40));
+    final report = await _run(
+      binding,
+      hz,
+      args.first == '--classic',
+    ).timeout(const Duration(seconds: 40));
     await file.create(exclusive: true);
     await file.writeAsString(jsonEncode(report), flush: true);
   } catch (e) {

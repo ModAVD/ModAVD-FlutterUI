@@ -101,13 +101,28 @@ class ClassicDeskViewState extends State<ClassicDeskView> {
   double _lastAppWidth = 0;
   double _lastAppHeight = 0;
   double _scrollTop = 0;
+  double _viewportHeight = 0;
+  List<ClassicTile> _scrollTiles = const [];
   ClassicLayoutResult? _lastGridLayout;
+
+  bool _inView(ClassicTile tile, double top) =>
+      tile.y + tile.h >= top - 120 && tile.y <= top + _viewportHeight + 120;
 
   @override
   void initState() {
     super.initState();
     scrollController.addListener(() {
-      if (mounted) setState(() => _scrollTop = scrollController.offset);
+      if (!mounted) return;
+      final previous = _scrollTop;
+      _scrollTop = scrollController.offset;
+      // The viewport handles scrolling. Rebuild cards only at a polling
+      // boundary, or while the resize indicator tracks the viewport edge.
+      if (widget.arrangeController.isSizing ||
+          _scrollTiles.any(
+            (tile) => _inView(tile, previous) != _inView(tile, _scrollTop),
+          )) {
+        setState(() {});
+      }
     });
   }
 
@@ -261,13 +276,12 @@ class ClassicDeskViewState extends State<ClassicDeskView> {
             for (final x in instances)
               if (x['index'] is int) x['index'] as int: x,
           };
-          final orderedIds = widget.desk.sorted(rowsById.keys.toList());
-
           late final List<ClassicTile> tiles;
           late final double totalH;
           late final bool shouldScroll;
 
           if (isZoomed) {
+            final orderedIds = widget.desk.sorted(rowsById.keys.toList());
             final fl = widget.zoomController.focusLayout(
                   orderedIds,
                   roomW,
@@ -287,7 +301,7 @@ class ClassicDeskViewState extends State<ClassicDeskView> {
             final arranged = widget.arrangeController.isSizing
                 ? ClassicGrid.layout(
                     [
-                      ...orderedIds,
+                      ...widget.desk.sorted(rowsById.keys.toList()),
                       if (draft != null) ClassicDeskState.draftId,
                     ],
                     {
@@ -317,8 +331,8 @@ class ClassicDeskViewState extends State<ClassicDeskView> {
               : ClassicTokens.tLayout;
           final canArrange = widget.desk.mode != 'list' && !isPicking && !isZoomed;
 
-          final visibleTop = _scrollTop - 120.0;
-          final visibleBottom = _scrollTop + constraints.maxHeight + 120.0;
+          _scrollTiles = tiles;
+          _viewportHeight = constraints.maxHeight;
 
           final draggedId = widget.arrangeController.draggedId;
           final sizedId = widget.arrangeController.sizedId;
@@ -375,8 +389,7 @@ class ClassicDeskViewState extends State<ClassicDeskView> {
                       canArrange: canArrange,
                       isDragged: draggedId == tile.instanceIndex,
                       isSized: sizedId == tile.instanceIndex,
-                      visible: tile.y + tile.h >= visibleTop &&
-                          tile.y <= visibleBottom,
+                      visible: _inView(tile, _scrollTop),
                     ),
                 if (widget.arrangeController.isSizing &&
                     sizedId != null &&

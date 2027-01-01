@@ -1,8 +1,9 @@
 // Lightweight native launcher stub for ModAVD-FlutterUI on Windows.
-// Lives at <bundle>\ModAVD-FlutterUI.exe and launches
+// Lives at <bundle>\ModAVD.exe and launches
 // <bundle>\ui\flutter\modavd_fluent.exe while keeping DLLs and Flutter assets
 // isolated inside ui\flutter\.
 #include <windows.h>
+#include <shellapi.h>
 
 #include <string>
 #include <vector>
@@ -61,6 +62,18 @@ void ShowMissingError(const std::wstring& expected) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ wchar_t*,
                       _In_ int) {
+  // The upstream manager shares our filename. Never relaunch the UI
+  // when a manager discovery attempt requests a headless backend.
+  int argc = 0;
+  LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &argc);
+  if (!args) return EXIT_FAILURE;
+  bool headless = false;
+  for (int i = 1; i < argc; ++i) {
+    if (lstrcmpiW(args[i], L"--no-window") == 0) headless = true;
+  }
+  LocalFree(args);
+  if (headless) return EXIT_FAILURE;
+
   const std::wstring base = ExecutableDir();
   if (base.empty()) return EXIT_FAILURE;
 

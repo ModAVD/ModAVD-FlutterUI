@@ -94,7 +94,11 @@ BEGIN
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "ModAVD" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 dev.fluentavd. All rights reserved." "\0"
+#ifdef MODAVD_LAUNCHER
+            VALUE "OriginalFilename", "ModAVD.exe" "\0"
+#else
             VALUE "OriginalFilename", "modavd_fluent.exe" "\0"
+#endif
             VALUE "ProductName", "ModAVD" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

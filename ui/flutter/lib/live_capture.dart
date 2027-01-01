@@ -70,9 +70,9 @@ extension LiveCaptureBackend on Backend {
           w > 4096 ||
           h > 4096 ||
           s < w * 4 ||
-          s * h > (24 << 20) ||
+          s > (24 << 20) ~/ h ||
           !const {0, 90, 180, 270}.contains(r)) {
-        end.complete();
+        if (!end.isCompleted) end.complete();
         throw const Problem.local(ManagerFault.invalidSnapshot);
       }
       final b = await Backend._boundedBytes(res, s * h);
@@ -138,9 +138,9 @@ extension LiveCaptureBackend on Backend {
           w > 4096 ||
           h > 4096 ||
           s < w * 4 ||
-          s * h > (24 << 20) ||
+          s > (24 << 20) ~/ h ||
           !const {0, 90, 180, 270}.contains(r)) {
-        end.complete();
+        if (!end.isCompleted) end.complete();
         throw const Problem.local(ManagerFault.invalidSnapshot);
       }
       if (res.bytes.length != s * h) {

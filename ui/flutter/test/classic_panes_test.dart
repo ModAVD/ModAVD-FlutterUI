@@ -51,6 +51,7 @@ class _MockPanesBackend extends Backend {
   final List<(String method, String route, Object? body, Json? query)> calls =
       [];
 
+  List<Json>? installedApps;
   Json keymapDoc = {
     'revision': 3,
     'schemaVersion': 1,
@@ -292,7 +293,7 @@ class _MockPanesBackend extends Backend {
     }
     if (route == '/instances/0/apps') {
       return {
-        'apps': [
+        'apps': installedApps ?? [
           {'package': 'com.example.game', 'name': 'Example Game', 'system': false},
           {'package': 'com.android.settings', 'name': 'Settings', 'system': true},
         ],
@@ -767,6 +768,57 @@ void _mockFileSelector({
 }
 
 void main() {
+  testWidgets('large app lists mount only the visible rows and scroll to both ends', (t) async {
+    final manager = _MockPanesManager();
+    addTearDown(manager.api.close);
+    manager.api.installedApps = [
+      for (var i = 0; i < 500; i++)
+        {'name': 'Fixture $i', 'package': 'app.test$i', 'system': i >= 250},
+    ];
+    manager.seed(insts: [
+      _fullInst(0, title: 'Test', running: true, status: 'online'),
+    ]);
+    await _pumpApp(t, manager);
+    await _openInstanceSettings(t, 0);
+    await t.ensureVisible(find.text('Apps').first);
+    await t.tap(find.text('Apps').first);
+    await _pumpPaneTransition(t);
+    Finder name(String value) => find.descendant(
+      of: find.byType(ClassicPaneApps),
+      matching: find.text(value),
+    );
+    final mounted = find.descendant(
+      of: find.byType(ClassicPaneApps),
+      matching: find.textContaining('Fixture '),
+    );
+    expect(name('Fixture 0'), findsOneWidget);
+    expect(name('Fixture 249'), findsNothing);
+    expect(mounted.evaluate().length, lessThan(35));
+    final position = Scrollable.of(t.element(name('Fixture 0'))).position;
+    Future<void> scrollToEnd() async {
+      for (var i = 0; i < 3; i++) {
+        position.jumpTo(position.maxScrollExtent);
+        await t.pump();
+      }
+    }
+
+      await scrollToEnd();
+      expect(name('Fixture 0'), findsNothing);
+      expect(name('Fixture 249'), findsOneWidget);
+      expect(name('Fixture 250'), findsNothing);
+      await t.tap(name('System apps'));
+      await t.pump();
+      await scrollToEnd();
+      expect(name('Fixture 499'), findsOneWidget);
+      expect(mounted.evaluate().length, lessThan(35));
+      position.jumpTo(0);
+      await t.pump();
+      expect(name('Fixture 0'), findsOneWidget);
+      expect(name('Fixture 499'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('Classic replaces the old pane immediately on reversal', (t) async {
     final manager = _MockPanesManager();
     addTearDown(manager.api.close);

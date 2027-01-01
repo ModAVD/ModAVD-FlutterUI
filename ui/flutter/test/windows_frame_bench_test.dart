@@ -25,8 +25,11 @@ void main() {
     expect(report['frames'], 20);
     expect(report['eitherStageOver'], 1);
     expect(report['buildUs'], {
+      'mean': 1350,
       'p50': 1000,
+      'p90': 1800,
       'p95': 1900,
+      'p99': 8000,
       'max': 8000,
       'sum': 27000,
       'over': 1,

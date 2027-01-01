@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../backend.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../model.dart';
+import '../state/classic_deadline.dart';
 import '../state/classic_format.dart';
 import '../state/classic_icons.dart';
 import '../state/classic_pane_controller.dart';
@@ -27,6 +28,8 @@ class ClassicPaneFeed extends StatefulWidget {
 }
 
 class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
+  late final _deadline = ClassicDeadline(() => setState(() {}));
+
   static const int _githubAttachLimit = 25 * (1 << 20);
   static final Map<int, bool> _wanted = {};
   static bool _wantFull = false;
@@ -65,6 +68,7 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
 
   @override
   void dispose() {
+    _deadline.cancel();
     _scroll.dispose();
     _logScroll.dispose();
     super.dispose();
@@ -218,14 +222,23 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
     if (ms == null) return '';
     final now = DateTime.now();
     final nowMs = now.millisecondsSinceEpoch;
-    if (nowMs - ms < 60000) return l10n.clFeedNow;
+    if (nowMs - ms < 60000) {
+      _deadline.schedule(ms + 60000);
+      return l10n.clFeedNow;
+    }
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
     String pad2(int n) => n.toString().padLeft(2, '0');
     if (d.year == now.year && d.month == now.month && d.day == now.day) {
+      _deadline.schedule(
+        DateTime(now.year, now.month, now.day + 1).millisecondsSinceEpoch,
+      );
       return '${pad2(d.hour)}:${pad2(d.minute)}';
     }
     final yest = now.subtract(const Duration(days: 1));
     if (d.year == yest.year && d.month == yest.month && d.day == yest.day) {
+      _deadline.schedule(
+        DateTime(now.year, now.month, now.day + 1).millisecondsSinceEpoch,
+      );
       return l10n.clFeedYesterday;
     }
     return '${pad2(d.month)}-${pad2(d.day)}';
@@ -767,7 +780,7 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
     final diag = widget.svc.diagnostics;
 
     return ListenableBuilder(
-      listenable: diag,
+      listenable: Listenable.merge([diag, store.manager.logRevision]),
       builder: (context, _) {
         final canReports = store.hostCan('reports');
         final canOpenFolders = store.hostCan('open_folders');
@@ -862,10 +875,14 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
           for (final j in sortedJobs) _buildJobRecord(context, l10n, j),
         ];
 
+        final recordIds = {for (final r in records) r.key};
+        _recordKeys.removeWhere((key, _) => !recordIds.contains(key));
+        _expandedRecords.retainAll(recordIds);
         final allLogs = store.logs;
-        final shownLogs = allLogs.length > 200
-            ? allLogs.sublist(allLogs.length - 200)
-            : allLogs;
+        final byJob = <String, List<ManagerLogEntry>>{};
+        for (final log in allLogs) {
+          if (log.jobId.isNotEmpty) (byJob[log.jobId] ??= []).add(log);
+        }
 
         return ClassicPaneScaffold(
           svc: widget.svc,
@@ -1049,11 +1066,8 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
                         );
                         final asking =
                             _askingRemoveKey == r.key && r.removeIndex != null;
-                        final matchingLogs = r.jobId != null
-                            ? allLogs
-                                  .where((l) => l.jobId == r.jobId)
-                                  .toList()
-                            : const <ManagerLogEntry>[];
+                        final matchingLogs =
+                            byJob[r.jobId] ?? const <ManagerLogEntry>[];
                         final hasUnder = r.facts.isNotEmpty ||
                             r.lines.isNotEmpty ||
                             r.output.isNotEmpty ||
@@ -1381,17 +1395,21 @@ class _ClassicPaneFeedState extends State<ClassicPaneFeed> {
                         });
                       }
                     },
-                    child: shownLogs.isEmpty
-                        ? ClassicTip(l10n.clFeedNoMsg, top: 2)
-                        : _LogBox(
-                            controller: _logScroll,
-                            tokens: tokens,
-                            maxHeight: 220,
-                            lines: [
-                              for (final l in shownLogs)
-                                ..._logSpans(tokens, l),
-                            ],
-                          ),
+                    child: Builder(
+                      builder: (_) => allLogs.isEmpty
+                          ? ClassicTip(l10n.clFeedNoMsg, top: 2)
+                          : _LogBox(
+                              controller: _logScroll,
+                              tokens: tokens,
+                              maxHeight: 220,
+                              lines: [
+                                for (final l in allLogs.skip(
+                                  math.max(0, allLogs.length - 200),
+                                ))
+                                  ..._logSpans(tokens, l),
+                              ],
+                            ),
+                    ),
                   ),
                 ],
               ),

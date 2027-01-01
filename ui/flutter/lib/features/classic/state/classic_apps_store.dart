@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../domain/values.dart';
+import '../../instances/gallery_source.dart' show ThumbnailQueue;
 import 'classic_store.dart';
 
 class _AppListState {
@@ -15,9 +16,16 @@ class _AppListState {
   bool bad = false;
   String at = '';
   int nextRetryMs = 0;
+  Timer? retry;
   int sent = 0;
   int read = 0;
   final Set<void Function()> waits = {};
+
+  void resetRetry() {
+    retry?.cancel();
+    retry = null;
+    nextRetryMs = 0;
+  }
 }
 
 /// Exact 1:1 port of `internal/ui/web/js/apps.js` plus authenticated
@@ -32,6 +40,9 @@ class ClassicAppsStore extends ChangeNotifier {
 
   static const int _retryMs = 30000;
   static const int _maxCachedIcons = 256;
+  static const int _iconBudget = 2 << 20;
+  final _iconQueue = ThumbnailQueue();
+  int _iconBytes = 0;
 
   final Map<int, _AppListState> _lists = {};
   final Map<String, Future<Uint8List?>> _iconRequests = {};
@@ -84,6 +95,7 @@ class ClassicAppsStore extends ChangeNotifier {
   Future<void> _load(int i, _AppListState list, Object? boot) async {
     final b = store.api;
     if (b == null || _disposed) return;
+    list.resetRetry();
     final fresh = list.fresh;
     list.asking = true;
     list.old = false;
@@ -91,18 +103,23 @@ class ClassicAppsStore extends ChangeNotifier {
     final n = ++list.sent;
     try {
       final got = await b.getApps(i, fresh: fresh);
-      if (_disposed) return;
+      if (_disposed || _lists[i] != list) return;
       list.apps = rows(got['apps']);
       list.at = val(got['at']);
       list.reading = got['reading'] == true;
       list.bad = false;
       if (!list.reading) list.read = n;
-      list.nextRetryMs = 0;
       if (boot != null) list.boot = boot;
     } catch (_) {
+      if (_disposed || _lists[i] != list) return;
       list.old = true;
       list.bad = true;
       list.nextRetryMs = DateTime.now().millisecondsSinceEpoch + _retryMs;
+      // Visible decks and panes will call needApps again at the deadline.
+      list.retry = Timer(const Duration(milliseconds: _retryMs), () {
+        list.resetRetry();
+        if (!_disposed && _lists[i] == list) notifyListeners();
+      });
     }
     list.asking = false;
     for (final wait in List<void Function()>.from(list.waits)) {
@@ -138,7 +155,7 @@ class ClassicAppsStore extends ChangeNotifier {
     timer = Timer(timeout, end);
     list.waits.add(look);
     list.old = true;
-    list.nextRetryMs = 0;
+    list.resetRetry();
     if (!list.asking) unawaited(_load(i, list, null));
     return done.future;
   }
@@ -147,7 +164,7 @@ class ClassicAppsStore extends ChangeNotifier {
     for (final entry in _lists.entries) {
       if (i != null && i != entry.key) continue;
       entry.value.old = true;
-      entry.value.nextRetryMs = 0;
+      entry.value.resetRetry();
       if (entry.value.waits.isNotEmpty && !entry.value.asking) {
         unawaited(_load(entry.key, entry.value, null));
       }
@@ -158,13 +175,24 @@ class ClassicAppsStore extends ChangeNotifier {
   void readApps(int i) {
     final list = _listOf(i);
     list.old = true;
-    list.nextRetryMs = 0;
+    list.resetRetry();
     list.fresh = true;
     notifyListeners();
   }
 
-  void keepApps(List<int> numbers) {
-    _lists.removeWhere((k, _) => !numbers.contains(k));
+  void keepApps(Iterable<int> numbers) {
+    _lists.removeWhere((k, list) {
+      if (numbers.contains(k)) return false;
+      list.resetRetry();
+      return true;
+    });
+  }
+
+  void resetSession() {
+    keepApps(const []);
+    _iconRequests.clear();
+    _iconCache.clear();
+    _iconBytes = 0;
   }
 
   List<Json> cardApps(int i) {
@@ -192,25 +220,41 @@ class ClassicAppsStore extends ChangeNotifier {
   }
 
   Future<Uint8List?> getIconBytes(String hash) {
-    if (hash.isEmpty) return Future.value(null);
-    if (_iconCache.containsKey(hash)) return Future.value(_iconCache[hash]);
-    return _iconRequests.putIfAbsent(hash, () async {
-      final b = store.api;
-      if (b == null) return null;
-      try {
-        final res = await b.getAppIcon(hash);
-        final bytes =
-            res.statusCode == 200 && res.bytes.isNotEmpty ? res.bytes : null;
-        if (_iconCache.length >= _maxCachedIcons) {
-          _iconCache.remove(_iconCache.keys.first);
+    if (_disposed || hash.isEmpty) return Future.value(null);
+    if (_iconCache.containsKey(hash)) {
+      final hit = _iconCache.remove(hash);
+      _iconCache[hash] = hit;
+      return Future.value(hit);
+    }
+    final b = store.api;
+    if (b == null) return Future.value(null);
+    return _iconRequests.putIfAbsent(hash, () {
+      bool current() => !_disposed && identical(store.api, b);
+      return _iconQueue.run<Uint8List?>(current, () async {
+        try {
+          final res = await b.getAppIcon(hash);
+          if (!current()) return null;
+          final bytes = res.statusCode == 200 && res.bytes.isNotEmpty
+              ? res.bytes
+              : null;
+          // A typed data view may retain a much larger network buffer.
+          final size = bytes?.buffer.lengthInBytes ?? 0;
+          if (size <= _iconBudget) {
+            while (_iconCache.length >= _maxCachedIcons ||
+                _iconBytes + size > _iconBudget) {
+              final old = _iconCache.remove(_iconCache.keys.first);
+              _iconBytes -= old?.buffer.lengthInBytes ?? 0;
+            }
+            _iconCache[hash] = bytes;
+            _iconBytes += size;
+          }
+          return bytes;
+        } catch (_) {
+          return null;
         }
-        _iconCache[hash] = bytes;
-        return bytes;
-      } catch (_) {
-        return null;
-      } finally {
-        _iconRequests.remove(hash);
-      }
+      }).whenComplete(() {
+        if (current()) _iconRequests.remove(hash);
+      });
     });
   }
 
@@ -229,9 +273,7 @@ class ClassicAppsStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_appsSub.cancel());
-    _lists.clear();
-    _iconRequests.clear();
-    _iconCache.clear();
+    resetSession();
     super.dispose();
   }
 }

@@ -33,7 +33,7 @@ try {
 }
 
 $bundle = Join-Path $frontend 'build\windows\x64\runner\Release'
-$required = @('ModAVD-FlutterUI.exe', 'modavd_fluent.exe', 'flutter_windows.dll', 'file_selector_windows_plugin.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets\AssetManifest.bin')
+$required = @('ModAVD.exe', 'modavd_fluent.exe', 'flutter_windows.dll', 'file_selector_windows_plugin.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets\AssetManifest.bin')
 foreach ($file in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $bundle $file) -PathType Leaf)) {
         throw "Missing Flutter runtime file: $file."
@@ -42,7 +42,7 @@ foreach ($file in $required) {
 
 $dst = Join-Path $out 'ui\flutter'
 New-Item -ItemType Directory -Path $dst -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $bundle 'ModAVD-FlutterUI.exe') -Destination $out
+Copy-Item -LiteralPath (Join-Path $bundle 'ModAVD.exe') -Destination $out
 Copy-Item -LiteralPath (Join-Path $bundle 'modavd_fluent.exe') -Destination $dst
 Get-ChildItem -LiteralPath $bundle -File -Filter '*.dll' | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $dst
@@ -51,4 +51,4 @@ Copy-Item -LiteralPath (Join-Path $bundle 'data') -Destination $dst -Recurse
 foreach ($file in @('LICENSE', 'NOTICE')) {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination $out
 }
-Write-Output "FlutterUI Windows standalone binaries: $out (launch via ModAVD-FlutterUI.exe)."
+Write-Output "FlutterUI Windows standalone binaries: $out (launch via ModAVD.exe)."

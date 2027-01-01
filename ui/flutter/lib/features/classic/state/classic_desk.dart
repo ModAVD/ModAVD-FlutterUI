@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'classic_grid.dart';
 
 /// Exact 1:1 port of `internal/ui/web/js/desk.js`.
@@ -70,12 +72,20 @@ class ClassicDeskState {
       order = order.where((i) => numbers.contains(i)).toList();
       onForgetOthers?.call(numbers);
     }
-    _ids = sorted(numbers);
+    final next = sorted(numbers);
+    // Status, log and hover changes do not affect the automatic grid search.
+    if (_roomW != width ||
+        _roomH != height ||
+        _deck != apps ||
+        _extra.isNotEmpty != draft ||
+        !listEquals(_ids, next)) {
+      _auto = null;
+    }
+    _ids = next;
     _roomW = width;
     _roomH = height;
     _deck = apps;
     _extra = draft ? const [draftId] : const [];
-    _auto = null;
     if (draft && _ids.isEmpty) return _alone();
     return mode == 'auto' ? _automatic() : _lay(_ids);
   }
@@ -175,6 +185,7 @@ class ClassicDeskState {
     sizes.remove(i);
     order = order.where((x) => x != i).toList();
     _ids = _ids.where((x) => x != i).toList();
+    _auto = null;
     onForgetOthers?.call(List<int>.from(_ids));
   }
 
@@ -242,6 +253,7 @@ class ClassicDeskState {
     final next = _ids.where((x) => x != i).toList();
     next.insert(at.clamp(0, next.length), i);
     order = _ids = next;
+    _auto = null;
   }
 
   void Function() snapshot() {

@@ -208,7 +208,11 @@ class Manager extends ChangeNotifier implements GallerySource {
   @override
   final ValueNotifier<bool> viewSuspended = ValueNotifier<bool>(false);
   final _logs = ListQueue<List<int>>(80);
-  final List<ManagerLogEntry> _structuredLogs = [];
+  // The event stream allows large messages. Bound both row count and text
+  // (at most 1 MiB of UTF-16) without charging short messages a fixed quota.
+  static const _logTextBudget = 512 << 10;
+  final _structuredLogs = ListQueue<ManagerLogEntry>();
+  int _logUnits = 0;
   int _logBytes = 0;
   Iterable<String> get logs =>
       _logs.map((line) => utf8.decode(line, allowMalformed: true));
@@ -374,24 +378,41 @@ class Manager extends ChangeNotifier implements GallerySource {
     unawaited(_stream(b, epoch, id, abort.future));
   }
 
+  static int _textLength(ManagerLogEntry e) =>
+      e.time.length + e.level.length + e.msg.length + e.jobId.length;
+
+  static String _logField(Object? field) {
+    // Redact before clipping so a boundary cannot expose part of a token.
+    final text = safe(val(field));
+    const limit = _logTextBudget ~/ 4;
+    if (text.length <= limit) return text;
+    final end = (text.codeUnitAt(limit - 2) & 0xfc00) == 0xd800
+        ? limit - 2
+        : limit - 1;
+    return '${text.substring(0, end)}…';
+  }
+
   void _addLog(Json event) {
     final entry = (
-      time: safe(val(event['time'])),
-      level: safe(val(event['level'])),
-      msg: safe(val(event['msg'])),
-      jobId: safe(val(event['job_id'])),
+      time: _logField(event['time']),
+      level: _logField(event['level']),
+      msg: _logField(event['msg']),
+      jobId: _logField(event['job_id']),
     );
-    _structuredLogs.add(entry);
-    if (_structuredLogs.length > 600) {
-      _structuredLogs.removeRange(0, 100);
+    _structuredLogs.addLast(entry);
+    _logUnits += _textLength(entry);
+    // Retain the previous 600-row / 100-row eviction behavior for small logs.
+    var trim = _structuredLogs.length > 600 ? 100 : 0;
+    while (trim > 0 || _logUnits > _logTextBudget) {
+      _logUnits -= _textLength(_structuredLogs.removeFirst());
+      trim--;
     }
-    final text = safe(
-      "${val(event['time'])}   ${val(event['job_id'])}   ${val(event['msg'])}",
+
+    // The compact task log also redacts credentials spanning field boundaries.
+    final text = safe('${entry.time}   ${entry.jobId}   ${entry.msg}');
+    final bytes = utf8.encode(
+      text.length <= 2048 ? text : String.fromCharCodes(text.runes.take(2048)),
     );
-    // Keep the useful tail of the session without retaining arbitrary backend
-    // JSON graphs or a constantly rebuilt visible text block off the task page.
-    final runes = text.runes.take(2048);
-    final bytes = utf8.encode(String.fromCharCodes(runes));
     while (_logs.isNotEmpty &&
         (_logs.length >= 80 || _logBytes + bytes.length > 65536)) {
       _logBytes -= _logs.removeLast().length;
@@ -436,6 +457,7 @@ class Manager extends ChangeNotifier implements GallerySource {
     themeColor.value = '';
     lastAppsChangedIndex = null;
     _structuredLogs.clear();
+    _logUnits = 0;
     _logs.clear();
     _logBytes = 0;
     logRevision.value++;

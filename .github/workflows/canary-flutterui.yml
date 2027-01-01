@@ -246,7 +246,7 @@ jobs:
           ModAVD-FlutterUI 金丝雀构建（\`v${VER}\`，commit \`${SHORT_SHA}\`）。
 
           独立前端客户端，通过标准化 HTTP API v1 连接上游 ModAVDManager：
-          - Windows x64：\`ModAVD-FlutterUI-${VER}-win-x64.zip\`（解压后运行 \`ModAVD-FlutterUI.exe\`）
+          - Windows x64：\`ModAVD-FlutterUI-${VER}-win-x64.zip\`（解压后运行 \`ModAVD.exe\`）
           - Linux x64：\`ModAVD-FlutterUI-${VER}-linux-x64.tar.gz\`（解压后运行 \`./modavd-flutterui\`）
           ${MACOS_LINE}
           - \`SHA256SUMS.txt\` 校验表

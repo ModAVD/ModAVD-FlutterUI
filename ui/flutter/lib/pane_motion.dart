@@ -153,7 +153,10 @@ class _MotionRegionState extends State<MotionRegion>
           ms: MotionSpec.layout,
           damping: .92,
           response: 6.75,
-          floor: .92,
+          // The inspector changes the available width on every frame.
+          // Translate the list at full opacity so the renderer needn't
+          // allocate a different full-pane texture at each intermediate size.
+          floor: 1.0,
         );
       case MotionRole.state:
         return (

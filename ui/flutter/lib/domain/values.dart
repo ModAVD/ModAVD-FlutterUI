@@ -5,13 +5,16 @@ List<Json> rows(Object? value) =>
 String val(dynamic value, [String fallback = '']) =>
     value == null || value == '' ? fallback : value.toString();
 
-String safe(Object? text) => '$text'
-    .replaceAll(RegExp(r'[\da-fA-F]{64}\b'), '[***]')
-    .replaceAll(RegExp(r'(https?://|socks5://)[^ /@]+@'), '***@')
-    .replaceAll(
-      RegExp(
-        r'(?:[?&](?:t|token|key|cdk)=|Bearer\s+)[^\s&]+',
-        caseSensitive: false,
-      ),
-      '[***]',
-    );
+final _hexSecret = RegExp(r'[\da-fA-F]{64}\b');
+final _proxyCredentials = RegExp(r'(https?://|socks5://)[^ /@]+@');
+final _accessSecret = RegExp(
+  r'(?:[?&](?:t|token|key|cdk)=|Bearer\s+)[^\s&]+',
+  caseSensitive: false,
+);
+
+String safe(Object? text) {
+  var value = '$text';
+  if (value.length >= 64) value = value.replaceAll(_hexSecret, '[***]');
+  if (value.contains('@')) value = value.replaceAll(_proxyCredentials, '***@');
+  return value.replaceAll(_accessSecret, '[***]');
+}

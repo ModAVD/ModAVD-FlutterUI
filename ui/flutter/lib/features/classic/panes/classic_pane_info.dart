@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../backend.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../state/classic_engine_caps.dart';
+import '../state/classic_deadline.dart';
 import '../state/classic_format.dart';
 import '../state/classic_tokens.dart';
 import 'classic_pane_model.dart';
@@ -23,6 +24,8 @@ class ClassicPaneInfo extends StatefulWidget {
 }
 
 class _ClassicPaneInfoState extends State<ClassicPaneInfo> {
+  late final _deadline = ClassicDeadline(() => setState(() {}));
+
   Json? _files;
   bool _readingFiles = false;
   Object? _filesError;
@@ -82,6 +85,12 @@ class _ClassicPaneInfoState extends State<ClassicPaneInfo> {
     }
   }
 
+  @override
+  void dispose() {
+    _deadline.cancel();
+    super.dispose();
+  }
+
   String _stateLine(AppLocalizations l10n, Json inst) {
     final v = widget.svc.cardLook.viewState(inst, widget.svc.store);
     if (v.key == 'online' && !v.held) {
@@ -91,6 +100,7 @@ class _ClassicPaneInfoState extends State<ClassicPaneInfo> {
         0,
         (DateTime.now().millisecondsSinceEpoch - from) ~/ 60000,
       );
+      _deadline.schedule(from + (min + 1) * 60000);
       final time = min < 1
           ? l10n.clInfoNow
           : min < 60

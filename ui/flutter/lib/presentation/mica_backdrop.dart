@@ -1,5 +1,5 @@
-import 'dart:io';
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:fluent_ui/fluent_ui.dart';
@@ -120,28 +120,10 @@ class MicaBackdrop extends StatelessWidget {
                             -(g.originX - g.monitorX) / scale,
                             -(g.originY - g.monitorY) / scale,
                           ),
-                          child: RepaintBoundary(
-                            child: ColorFiltered(
-                              // Skia ColorFilter.mode(src, luminosity) computes
-                              // SetLum(dst_wallpaper, Lum(src_tint)), matching
-                              // WinUI 3 LuminosityOpacity = 1.0.
-                              colorFilter: ColorFilter.mode(
-                                tintColor,
-                                BlendMode.luminosity,
-                              ),
-                              child: ImageFiltered(
-                                imageFilter: ImageFilter.blur(
-                                  sigmaX: 80,
-                                  sigmaY: 80,
-                                  tileMode: TileMode.clamp,
-                                ),
-                                child: _Wallpaper(
-                                  path: path!,
-                                  width: width,
-                                  height: height,
-                                ),
-                              ),
-                            ),
+                          child: _Wallpaper(
+                            path: path!,
+                            size: Size(width, height),
+                            tint: tintColor,
                           ),
                         ),
                       ),
@@ -158,24 +140,119 @@ class MicaBackdrop extends StatelessWidget {
   }
 }
 
-class _Wallpaper extends StatelessWidget {
+// The desktop is stationary within its monitor. Blur once at the resolution
+// of the wallpaper sample, then move the small image as the window moves.
+// A monitor-sized ImageFiltered layer would retain full-screen render targets.
+class _Wallpaper extends StatefulWidget {
   const _Wallpaper({
     required this.path,
-    required this.width,
-    required this.height,
+    required this.size,
+    required this.tint,
   });
 
   final String path;
-  final double width, height;
+  final Size size;
+  final Color tint;
 
   @override
-  Widget build(BuildContext context) => Image(
-    image: ResizeImage(FileImage(File(path)), width: 128),
-    width: width,
-    height: height,
-    fit: BoxFit.cover,
-    filterQuality: FilterQuality.high,
-    gaplessPlayback: true,
-    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  State<_Wallpaper> createState() => _WallpaperState();
+}
+
+class _WallpaperState extends State<_Wallpaper> {
+  ui.Image? _blurred;
+  int _revision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_Wallpaper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path || oldWidget.size != widget.size) _load();
+  }
+
+  Future<void> _load() async {
+    final revision = ++_revision;
+    final size = widget.size;
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    ui.Image? source;
+    ui.Image? image;
+    try {
+      buffer = await ui.ImmutableBuffer.fromFilePath(widget.path);
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      if (!mounted || revision != _revision) return;
+      final scale = math.min(
+        1.0,
+        math.min(128 / descriptor.width, 256 / descriptor.height),
+      );
+      codec = await descriptor.instantiateCodec(
+        targetWidth: math.max(1, (descriptor.width * scale).round()),
+        targetHeight: math.max(1, (descriptor.height * scale).round()),
+      );
+      source = (await codec.getNextFrame()).image;
+      if (!mounted || revision != _revision) return;
+      image = await _blur(source, size);
+    } on Object {
+      // An unreadable or replaced wallpaper falls back to the solid tint.
+    } finally {
+      source?.dispose();
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+    if (!mounted || revision != _revision) {
+      image?.dispose();
+      return;
+    }
+    final previous = _blurred;
+    if (image != previous) setState(() => _blurred = image);
+    previous?.dispose();
+  }
+
+  static Future<ui.Image> _blur(ui.Image source, Size monitor) async {
+    final scale = 128 / monitor.longestSide;
+    final width = math.max(1, (monitor.width * scale).round());
+    final height = math.max(1, (monitor.height * scale).round());
+    final size = Size(width.toDouble(), height.toDouble());
+    final input = Size(source.width.toDouble(), source.height.toDouble());
+    final fit = applyBoxFit(BoxFit.cover, input, monitor);
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+      source,
+      Alignment.center.inscribe(fit.source, Offset.zero & input),
+      Offset.zero & size,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: 80 * width / monitor.width,
+          sigmaY: 80 * height / monitor.height,
+          tileMode: TileMode.clamp,
+        ),
+    );
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _blurred?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RawImage(
+    image: _blurred,
+    fit: BoxFit.fill,
+    color: widget.tint,
+    colorBlendMode: BlendMode.luminosity,
+    filterQuality: FilterQuality.low,
   );
 }

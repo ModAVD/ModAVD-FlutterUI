@@ -18,6 +18,7 @@ Future<T?> showManagerDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   VoidCallback? onClosed,
+  bool blurBackground = true,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final route = _ManagerDialogRoute<T>(
@@ -25,6 +26,7 @@ Future<T?> showManagerDialog<T>({
     builder: builder,
     themes: InheritedTheme.capture(from: context, to: navigator.context),
     barrierColor: context.tokens.dialogBarrier,
+    blurBackground: blurBackground,
     transitionDuration: MotionSpec.time(context, MotionSpec.overlay),
     exit: MotionSpec.time(context, MotionSpec.dismiss),
   );
@@ -43,7 +45,12 @@ class _ManagerDialogRoute<T> extends FluentDialogRoute<T> {
     required super.barrierColor,
     required super.transitionDuration,
     required this.exit,
-  }) : super(barrierDismissible: false, transitionBuilder: _dialogTransition);
+    required bool blurBackground,
+  }) : super(
+         barrierDismissible: false,
+         transitionBuilder: (context, animation, _, child) =>
+             _dialogTransition(context, animation, child, blurBackground),
+       );
 
   final Duration exit;
 
@@ -150,8 +157,8 @@ class ManagerDialog extends StatelessWidget {
 Widget _dialogTransition(
   BuildContext context,
   Animation<double> animation,
-  Animation<double> secondary,
   Widget child,
+  bool blurBackground,
 ) {
   final height = MediaQuery.sizeOf(context).height;
   final maxHeight = (height - 72).clamp(240.0, 640.0);
@@ -169,15 +176,16 @@ Widget _dialogTransition(
       ),
     ),
   );
-  if (highContrast) return dialog;
+  if (highContrast || !blurBackground) return dialog;
   return AnimatedBuilder(
     animation: animation,
     child: dialog,
     builder: (_, content) {
       final t = reduced ? 1.0 : Curves.easeOutCubic.transform(animation.value);
       final sigma = 10.0 * t;
-      if (sigma <= 0.01) return content!;
       return BackdropFilter(
+        // Keep the child mounted across the zero-blur animation endpoint.
+        enabled: sigma > 0.01,
         filter: ImageFilter.blur(
           sigmaX: sigma,
           sigmaY: sigma,
@@ -230,8 +238,10 @@ class _OverlaySurfaceState extends State<_OverlaySurface> {
 
   CurvedAnimation _effectCurve() => CurvedAnimation(
     parent: widget.animation,
-    curve: MotionSpec.revealEffect,
-    reverseCurve: Curves.easeOutQuad.flipped,
+    // Finish compositing the translucent group while the transform and
+    // modal barrier are still animating, so its large target can be retired.
+    curve: const Interval(0, .55, curve: MotionSpec.revealEffect),
+    reverseCurve: Interval(.40, 1, curve: Curves.easeOutQuad.flipped),
   );
 
   CurvedAnimation _curve() => CurvedAnimation(

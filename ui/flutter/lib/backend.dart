@@ -465,14 +465,45 @@ class Backend {
       await sub.cancel();
       throw const Problem.local(ManagerFault.responseTooLarge);
     }
+    // A raw frame often arrives as hundreds of small HTTP chunks. Write it
+    // once, without retaining every chunk alongside the assembled frame.
+    var size = response.contentLength ?? 0;
+    if (size == 0 && response.headers.containsKey('x-shot-stride')) {
+      final stride = int.tryParse(response.headers['x-shot-stride']!) ?? 0;
+      final height = int.tryParse(response.headers['x-shot-height'] ?? '') ?? 0;
+      if (height > 0 &&
+          height <= 4096 &&
+          stride > 0 &&
+          stride <= maximum ~/ height) {
+        size = stride * height;
+      }
+    }
     final sink = BytesBuilder(copy: false);
+    Uint8List? buffer;
+    var used = 0;
     await for (final chunk in response.stream) {
-      if (chunk.length > maximum - sink.length) {
+      if (chunk.isEmpty) continue;
+      if (chunk.length > maximum - used) {
         throw const Problem.local(ManagerFault.responseTooLarge);
       }
-      sink.add(chunk);
+      if (used == 0 && size >= 65536 && chunk.length < size) {
+        buffer = Uint8List(size);
+      }
+      final end = used + chunk.length;
+      if (buffer != null && end <= buffer.length) {
+        buffer.setRange(used, end, chunk);
+      } else {
+        // Length hints need not match the decompressed response.
+        if (buffer != null) {
+          sink.add(Uint8List.sublistView(buffer, 0, used));
+          buffer = null;
+        }
+        sink.add(chunk);
+      }
+      used = end;
     }
-    return sink.takeBytes();
+    if (buffer == null) return sink.takeBytes();
+    return used == buffer.length ? buffer : buffer.sublist(0, used);
   }
 
   Future<http.StreamedResponse> _rawSend(

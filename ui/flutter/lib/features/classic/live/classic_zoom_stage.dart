@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluent_ui/fluent_ui.dart' show Tooltip;
@@ -8,7 +7,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../backend.dart';
+import '../../../domain/instance_target.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../presentation/live_frame_fit.dart';
 import '../state/classic_card_look.dart';
 import '../state/classic_engine_caps.dart';
 import '../state/classic_format.dart';
@@ -109,11 +110,11 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _fps = store.previewFps;
     store.addListener(_onStoreChanged);
-    hasModalBarrier?.addListener(_onModalChanged);
+    store.manager.viewSuspended.addListener(_syncActivity);
+    hasModalBarrier?.addListener(_syncActivity);
   }
 
   static const int defaultFps = 15;
-  static const int asideFps = 5;
   static const double slopPx = 10.0;
   static const int holdMs = 450;
 
@@ -136,36 +137,73 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
   _PressedPointer? _pressed;
   int _dueMs = 0;
   bool _disposed = false;
+  Size _physicalBounds = Size.zero;
+  Size _lastViewport = Size.zero;
+  Timer? _resizeSettle;
+  LiveFrameFit? _fit;
 
   bool get rawMode => store.info?['live_screenshots'] != false;
   bool get isRunning => _on;
   String get currentLayout => _layout;
 
+  // Use the final physical size, not every intermediate zoom animation size.
+  void setViewport(Size bounds) {
+    if (bounds.isEmpty || !bounds.isFinite || bounds == _lastViewport) return;
+    _lastViewport = bounds;
+    _resizeSettle?.cancel();
+    if (_physicalBounds.isEmpty) {
+      _physicalBounds = bounds;
+    } else {
+      _resizeSettle = Timer(const Duration(milliseconds: 200), () {
+        _physicalBounds = bounds;
+      });
+    }
+  }
+
+  String? get _after {
+    final image = _state.image;
+    final fit = _fit;
+    if (_frame.isEmpty || image == null || fit == null) return null;
+    final target = fit.textureIn(_physicalBounds);
+    // Refresh a still frame at the next normal poll when the viewport grows
+    // or the retained texture is substantially larger than its display.
+    if (image.width < target.width ||
+        image.height < target.height ||
+        image.width * image.height > target.width * target.height * 1.25) {
+      return null;
+    }
+    return _frame;
+  }
+
+  bool get _canPoll =>
+      !_disposed &&
+      _on &&
+      _focused &&
+      !store.manager.viewSuspended.value &&
+      hasModalBarrier?.value != true &&
+      store.manager.live &&
+      !store.manager.expired;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final nextFocused = state == AppLifecycleState.resumed;
-    if (nextFocused == _focused) return;
-    _focused = nextFocused;
-    if (_on) {
-      if (_focused) {
-        _dueMs = 0;
-        _schedule(0);
-      } else {
-        _stopPoll();
-      }
-    }
+    _focused = state == AppLifecycleState.resumed;
+    _syncActivity();
   }
 
   void _onStoreChanged() {
     if (_disposed) return;
-    if (store.previewFps != _fps) {
-      setFps(store.previewFps);
-    }
+    if (store.previewFps != _fps) setFps(store.previewFps);
+    _syncActivity();
   }
 
-  void _onModalChanged() {
+  void _syncActivity() {
     if (_disposed || !_on) return;
-    if (hasModalBarrier?.value == false && _timer == null && _pending == null) {
+    if (!_canPoll) {
+      _stopPoll();
+      if (store.manager.viewSuspended.value || !store.manager.live) {
+        _setState(const ClassicLiveState());
+      }
+    } else if (_timer == null && _pending == null) {
       _schedule(0);
     }
   }
@@ -173,44 +211,15 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
   void setRunning(bool want) {
     if (want == _on || _disposed) return;
     _on = want;
-    _frame = '';
-    if (!want) {
-      _stopPoll();
-      _setState(
-        ClassicLiveState(
-          drawn: false,
-          fails: 0,
-          error: null,
-          width: _state.width,
-          height: _state.height,
-          quarterTurns: _state.quarterTurns,
-          image: _state.image,
-          layout: '',
-        ),
-        disposeOldImage: false,
-      );
-    } else {
-      _setState(
-        ClassicLiveState(
-          drawn: false,
-          fails: 0,
-          error: null,
-          width: _state.width,
-          height: _state.height,
-          quarterTurns: _state.quarterTurns,
-          image: _state.image,
-          layout: '',
-        ),
-        disposeOldImage: false,
-      );
-      _schedule(0);
-    }
+    _stopPoll();
+    _setState(const ClassicLiveState());
+    if (want) _schedule(0);
   }
 
   void setFps(int next) {
     if (!rawMode || _fps == next) return;
     _fps = next;
-    if (_on && _focused) {
+    if (_canPoll) {
       _dueMs = 0;
       _schedule(0);
     }
@@ -219,26 +228,14 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
   void retry() {
     if (!_on || _disposed) return;
     _stopPoll();
-    _setState(
-      ClassicLiveState(
-        drawn: false,
-        fails: 0,
-        error: null,
-        width: _state.width,
-        height: _state.height,
-        quarterTurns: _state.quarterTurns,
-        image: _state.image,
-        layout: '',
-      ),
-      disposeOldImage: false,
-    );
+    _setState(const ClassicLiveState());
     _schedule(0);
   }
 
   void _schedule(int delayMs) {
     _timer?.cancel();
     _timer = null;
-    if (_disposed || !_on || _pending != null || !_focused) return;
+    if (!_canPoll || _pending != null) return;
     _timer = Timer(Duration(milliseconds: math.max(0, delayMs)), () {
       _timer = null;
       unawaited(_poll());
@@ -260,128 +257,70 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
     _dueMs = 0;
   }
 
-  void _setState(ClassicLiveState next, {bool disposeOldImage = true}) {
+  void _setState(ClassicLiveState next) {
+    if (identical(_state, next)) return;
     final old = _state.image;
     _state = next;
-    if (disposeOldImage && old != null && !identical(old, next.image)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        old.dispose();
-      });
+    if (next.image == null) _fit = null;
+    if (old != null && !identical(old, next.image)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
     if (!_disposed) notifyListeners();
   }
 
-  Future<({ui.Image image, int width, int height, int turns})> _decodeRaw(
-    ClassicLiveCapture shot,
-  ) async {
+  Future<DecodedViewerFrame> _decodeRaw(ClassicLiveCapture shot) async {
     final data = shot.data!;
-    // Ensure opaque alpha channel matching display.js.
-    for (var a = 3; a < data.length; a += 4) {
-      data[a] = 255;
-    }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(data);
-    try {
-      final descriptor = ui.ImageDescriptor.raw(
-        buffer,
-        width: shot.width,
-        height: shot.height,
-        rowBytes: shot.stride,
-        pixelFormat: ui.PixelFormat.rgba8888,
-      );
-      try {
-        final codec = await descriptor.instantiateCodec();
-        try {
-          final frameInfo = await codec.getNextFrame();
-          final sideways = shot.turns.isOdd;
-          return (
-            image: frameInfo.image,
-            width: sideways ? shot.height : shot.width,
-            height: sideways ? shot.width : shot.height,
-            turns: shot.turns,
-          );
-        } finally {
-          codec.dispose();
-        }
-      } finally {
-        descriptor.dispose();
+    // Classic frames can have unused alpha bytes. Respect row padding.
+    for (var y = 0; y < shot.height; y++) {
+      final row = y * shot.stride;
+      final end = row + shot.width * 4;
+      for (var a = row + 3; a < end; a += 4) {
+        data[a] = 255;
       }
-    } finally {
-      buffer.dispose();
     }
-  }
-
-  Future<({ui.Image image, int width, int height, int turns})> _decodePng(
-    Uint8List png,
-  ) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(png);
-    try {
-      final descriptor = await ui.ImageDescriptor.encoded(buffer);
-      try {
-        final codec = await descriptor.instantiateCodec();
-        try {
-          final frameInfo = await codec.getNextFrame();
-          return (
-            image: frameInfo.image,
-            width: descriptor.width,
-            height: descriptor.height,
-            turns: 0,
-          );
-        } finally {
-          codec.dispose();
-        }
-      } finally {
-        descriptor.dispose();
-      }
-    } finally {
-      buffer.dispose();
-    }
+    final fit = LiveFrameFit(shot.width, shot.height, shot.turns);
+    final image = await decodeRawPreview(
+      data,
+      fit: fit,
+      stride: shot.stride,
+      target: fit.textureIn(_physicalBounds),
+    );
+    return (image: image, fit: fit);
   }
 
   Future<void> _poll() async {
     final api = store.api;
-    if (_disposed || !_on || !_focused || api == null) return;
-    if (hasModalBarrier?.value == true) {
-      _dueMs = 0;
-      _schedule(250);
-      return;
-    }
+    if (!_canPoll || api == null) return;
     final t0 = DateTime.now().millisecondsSinceEpoch;
     final token = _pending = Completer<void>();
-    bool valid() =>
-        !_disposed && _on && _focused && identical(token, _pending);
+    bool valid() => _canPoll && identical(token, _pending);
     var waitMs = 0;
     try {
       final raw = rawMode;
-      String? newFrame = _frame;
-      String newLayout = _layout;
-      ({ui.Image image, int width, int height, int turns})? decoded;
-      var offline = false;
-
+      final after = _after;
+      DecodedViewerFrame? decoded;
+      String? frame, layout;
       if (raw) {
-        final shot = await api.captureClassicLive(
-          index,
-          token.future,
-          _frame.isEmpty ? null : _frame,
-        );
+        final shot = await api.captureClassicLive(index, token.future, after);
         if (!valid()) return;
         if (shot.data != null) {
           decoded = await _decodeRaw(shot);
-          newFrame = shot.id ?? '';
-          newLayout = shot.layout ?? '';
+          frame = shot.id;
+          layout = shot.layout;
         }
       } else {
         final png = await api.classicThumbnailFrame(
           index,
           token.future,
-          after: _frame.isEmpty ? null : _frame,
+          after: after,
         );
         if (!valid()) return;
         if (png.offline) {
-          offline = true;
-        } else if (png.png != null) {
-          decoded = await _decodePng(png.png!);
-          newFrame = png.frame ?? '';
-          newLayout = '';
+          throw const Problem.local(ManagerFault.targetUnavailable, 409);
+        }
+        if (png.png case final bytes?) {
+          decoded = await decodePngInBounds(bytes, _physicalBounds);
+          frame = png.frame;
         }
       }
 
@@ -389,74 +328,39 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
         decoded?.image.dispose();
         return;
       }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      _dueMs = math.max(
+        (_dueMs > 0 ? _dueMs : t0) + (1000 / _fps).round(),
+        now,
+      );
+      waitMs = raw ? _dueMs - now : 500 - (now - t0);
+      // 204 advances the request clock only. No new state, layout or paint.
+      if (decoded == null) return;
 
-      if (offline) {
-        _frame = '';
-        _layout = '';
+      final fit = decoded.fit;
+      final width = fit.turns.isOdd ? fit.height : fit.width;
+      final height = fit.turns.isOdd ? fit.width : fit.height;
+      if (_layout != (layout ?? '') ||
+          width != _state.width ||
+          height != _state.height ||
+          fit.turns != _state.quarterTurns) {
         _inputEpoch++;
         _pressed = null;
-        _dueMs = 0;
-        waitMs = 500;
-        _setState(
-          ClassicLiveState(
-            drawn: false,
-            fails: 0,
-            error: null,
-            width: _state.width,
-            height: _state.height,
-            quarterTurns: _state.quarterTurns,
-            image: _state.image,
-            layout: '',
-          ),
-          disposeOldImage: false,
-        );
-      } else {
-        var nextW = _state.width;
-        var nextH = _state.height;
-        var nextTurns = _state.quarterTurns;
-        var nextImage = _state.image;
-        if (decoded != null) {
-          nextW = decoded.width;
-          nextH = decoded.height;
-          nextTurns = decoded.turns;
-          nextImage = decoded.image;
-          _frame = newFrame;
-          if (_layout != newLayout ||
-              nextW != _state.width ||
-              nextH != _state.height) {
-            _inputEpoch++;
-          }
-          _layout = newLayout;
-          if (nextW > 0 && nextH > 0) {
-            zoomController?.setRatio(
-              index,
-              nextW.toDouble(),
-              nextH.toDouble(),
-            );
-          }
-        }
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final activeFps = _focused ? _fps : asideFps;
-        _dueMs = math.max(
-          (_dueMs > 0 ? _dueMs : t0) + (1000 / activeFps).round(),
-          now,
-        );
-        waitMs = raw
-            ? _dueMs - now
-            : (_focused ? 500 : 2000) - (now - t0);
-        _setState(
-          ClassicLiveState(
-            drawn: true,
-            fails: 0,
-            error: null,
-            width: nextW,
-            height: nextH,
-            quarterTurns: nextTurns,
-            image: nextImage,
-            layout: _layout,
-          ),
-        );
+        zoomController?.setRatio(index, width.toDouble(), height.toDouble());
       }
+      _fit = fit;
+      _frame = frame ?? '';
+      _layout = layout ?? '';
+      _setState(
+        ClassicLiveState(
+          drawn: true,
+          width: width,
+          height: height,
+          quarterTurns: fit.turns,
+          image: decoded.image,
+          layout: _layout,
+        ),
+      );
     } catch (e) {
       if (!valid()) return;
       _frame = '';
@@ -466,35 +370,22 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
       _dueMs = 0;
       if (e is Problem && e.status == 409) {
         waitMs = 500;
-        _setState(
-          ClassicLiveState(
-            drawn: false,
-            fails: 0,
-            error: null,
-            width: _state.width,
-            height: _state.height,
-            quarterTurns: _state.quarterTurns,
-            image: _state.image,
-            layout: '',
-          ),
-          disposeOldImage: false,
-        );
+        _setState(const ClassicLiveState());
       } else {
         final fails = _state.fails + 1;
         final elapsed = DateTime.now().millisecondsSinceEpoch - t0;
         waitMs = math.min(10000, 500 * (1 << math.min(fails, 5))) - elapsed;
+        final retain = _state.drawn && fails < 2;
         _setState(
           ClassicLiveState(
-            drawn: _state.drawn && fails < 2,
+            drawn: retain,
             fails: fails,
             error: e,
             width: _state.width,
             height: _state.height,
             quarterTurns: _state.quarterTurns,
-            image: _state.image,
-            layout: _state.layout,
+            image: retain ? _state.image : null,
           ),
-          disposeOldImage: false,
         );
       }
     } finally {
@@ -634,7 +525,9 @@ class ClassicLiveController extends ChangeNotifier with WidgetsBindingObserver {
     _stopPoll();
     WidgetsBinding.instance.removeObserver(this);
     store.removeListener(_onStoreChanged);
-    hasModalBarrier?.removeListener(_onModalChanged);
+    _resizeSettle?.cancel();
+    store.manager.viewSuspended.removeListener(_syncActivity);
+    hasModalBarrier?.removeListener(_syncActivity);
     _state.image?.dispose();
     super.dispose();
   }
@@ -689,6 +582,8 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
   final List<_RippleItem> _ripples = [];
   int _rippleSeq = 0;
   Size _viewportSize = Size.zero;
+  late InstanceTarget _target;
+  (bool, bool, bool) _stageStatus = (false, false, false);
 
   int get _index => widget.inst['index'] as int;
   ClassicOutbox get _outbox => widget.outboxes.boxOf(_index);
@@ -711,12 +606,19 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
     _live.setRunning(_canTap);
   }
 
-  ClassicLiveController _createLive() => ClassicLiveController(
-        index: _index,
-        store: widget.store,
-        zoomController: widget.zoomController,
-        hasModalBarrier: widget.hasModalBarrier,
-      )..addListener(_onLiveChanged);
+  ClassicLiveController _createLive() {
+    _target = InstanceTarget.capture(
+      widget.store.manager.sessionKey,
+      widget.inst,
+    );
+    _stageStatus = (false, false, false);
+    return ClassicLiveController(
+      index: _index,
+      store: widget.store,
+      zoomController: widget.zoomController,
+      hasModalBarrier: widget.hasModalBarrier,
+    )..addListener(_onLiveChanged);
+  }
 
   ClassicFingers _createFingers() => ClassicFingers(
         box: _outbox,
@@ -738,7 +640,12 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
       );
 
   void _onLiveChanged() {
-    if (mounted) setState(() {});
+    // Leave input, text composition and overlays untouched on a new picture.
+    final st = _live.state;
+    final status = (st.drawn, st.error != null, st.fails >= 2);
+    if (mounted && status != _stageStatus) {
+      setState(() => _stageStatus = status);
+    }
   }
 
   @override
@@ -747,7 +654,13 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
     if (widget.typingHandle != null && widget.typingHandle != _typingHandle) {
       _typingHandle = widget.typingHandle!;
     }
-    if ((oldWidget.inst['index'] as int) != _index) {
+    if (oldWidget.store != widget.store ||
+        oldWidget.hasModalBarrier != widget.hasModalBarrier ||
+        !_target.matches(
+          widget.store.manager.sessionKey,
+          widget.inst,
+          sameProcess: true,
+        )) {
       _fingers.dispose();
       _live
         ..removeListener(_onLiveChanged)
@@ -900,12 +813,14 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
     final l10n = AppLocalizations.of(context);
     final st = _live.state;
     final showFailure = _canTap && !st.drawn && st.error != null && st.fails >= 2;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
 
     return MouseRegion(
       cursor: _canTap && st.drawn ? SystemMouseCursors.precise : MouseCursor.defer,
       child: LayoutBuilder(
         builder: (context, constraints) {
           _viewportSize = constraints.biggest;
+          _live.setViewport(_viewportSize * dpr);
           return Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: _onPointerDown,
@@ -918,14 +833,26 @@ class _ClassicZoomStageState extends State<ClassicZoomStage> {
                 if (st.drawn && st.image != null)
                   ColoredBox(
                     color: tokens.screen,
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: RotatedBox(
-                        quarterTurns: st.quarterTurns,
-                        child: RawImage(
-                          image: st.image,
-                          fit: BoxFit.fill,
-                        ),
+                    child: RepaintBoundary(
+                      child: ListenableBuilder(
+                        listenable: _live,
+                        builder: (_, _) {
+                          final frame = _live.state;
+                          return FittedBox(
+                            fit: BoxFit.contain,
+                            child: SizedBox(
+                              width: frame.width.toDouble(),
+                              height: frame.height.toDouble(),
+                              child: RotatedBox(
+                                quarterTurns: frame.quarterTurns,
+                                child: RawImage(
+                                  image: frame.image,
+                                  fit: BoxFit.fill,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   )

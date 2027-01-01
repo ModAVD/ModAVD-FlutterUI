@@ -44,34 +44,6 @@ class _LiveResizeImage extends ResizeImage {
   }
 }
 
-/// Limit PNG encoding and transfer to two in-flight visible thumbnails.
-class _TileQueue {
-  var _active = 0;
-  final _pending = <Completer<void>>[];
-
-  Future<T?> run<T>(
-    bool Function() eligible,
-    Future<T> Function() fetch,
-  ) async {
-    if (_active >= 2) {
-      final slot = Completer<void>();
-      _pending.add(slot);
-      await slot.future;
-    } else {
-      _active++;
-    }
-    try {
-      return eligible() ? await fetch() : null;
-    } finally {
-      if (_pending.isEmpty) {
-        _active--;
-      } else {
-        _pending.removeAt(0).complete();
-      }
-    }
-  }
-}
-
 enum _PreviewState {
   waiting,
   booting,
@@ -87,7 +59,7 @@ class _InstanceTile extends StatefulWidget {
   final Json item;
   final GallerySource manager;
   final Object session;
-  final _TileQueue queue;
+  final ThumbnailQueue queue;
   final _PreviewState mode;
   final InstancePower condition;
   final int revision;
@@ -1027,7 +999,7 @@ class _InstanceTileState extends State<_InstanceTile>
 /// Keyboard actions and the thumbnail queue belong to one gallery, not to
 /// global integer keys. Two managers can independently show the same index.
 final class GalleryController {
-  final _queue = _TileQueue();
+  final _queue = ThumbnailQueue();
   final _anchors = <int, GlobalKey<_InstanceTileState>>{};
   GlobalKey<_InstanceTileState> _key(int index) =>
       _anchors.putIfAbsent(index, GlobalKey<_InstanceTileState>.new);

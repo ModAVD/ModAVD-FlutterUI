@@ -278,6 +278,26 @@ void main() {
       expect(focus.tiles.skip(1).every((t) => t.size == 'T'), isTrue);
     });
 
+    test('auto layout reuses stable geometry but invalidates every grid input', () {
+      final desk = ClassicDeskState();
+      final first = desk.arrange([0, 1, 2], 1120, 680);
+      expect(desk.arrange([2, 1, 0], 1120, 680), same(first));
+      final wide = desk.arrange([0, 1, 2], 1280, 680);
+      expect(wide, isNot(same(first)));
+      final taller = desk.arrange([0, 1, 2], 1280, 840);
+      expect(taller, isNot(same(wide)));
+      final deck = desk.arrange([0, 1, 2], 1280, 840, apps: true);
+      expect(deck, isNot(same(taller)));
+      final draft = desk.arrange([0, 1, 2], 1280, 840, apps: true, draft: true);
+      expect(draft.tiles.any((tile) => tile.isDraft), isTrue);
+      desk.moveTo(2, 0);
+      final moved = desk.arrange([0, 1, 2], 1280, 840, apps: true, draft: true);
+      expect(moved.tiles.first.id, 2);
+      desk.forget(2);
+      final removed = desk.arrange([0, 1], 1280, 840, apps: true, draft: true);
+      expect(removed.tiles.map((t) => t.id), isNot(contains(2)));
+    });
+
     test('ClassicDeskState arranges, resizes, reorders, moves, and snapshots', () {
       final desk = ClassicDeskState();
       var savedCount = 0;

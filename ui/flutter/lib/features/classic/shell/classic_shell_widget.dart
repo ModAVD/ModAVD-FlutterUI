@@ -371,7 +371,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
   int? _openingInst;
   String? _openingPkg;
   int? _lastExportInst;
-  Timer? _statusTick;
   Object? _lastSession;
 
   @override
@@ -497,12 +496,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
     }
 
     _store.addListener(_onStoreChanged);
-    _statusTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && widget.manager.connected) {
-        _notices.holdReceipts();
-        setState(() {});
-      }
-    });
     _syncSession();
   }
 
@@ -518,7 +511,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
 
   @override
   void dispose() {
-    _statusTick?.cancel();
     _shellFocusNode.dispose();
     _store.removeListener(_onStoreChanged);
     _statusLine.dispose();
@@ -541,11 +533,14 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
     final cur = widget.manager.connected ? widget.manager.sessionKey : null;
     if (identical(cur, _lastSession)) return;
     _lastSession = cur;
+    _appsStore.resetSession();
     _pageStateReady = !widget.manager.connected;
     if (widget.manager.connected) {
       unawaited(
-        _store.loadPageState().whenComplete(() {
-          if (mounted) setState(() => _pageStateReady = true);
+        _store.pageStateReady.whenComplete(() {
+          if (mounted && identical(cur, _lastSession)) {
+            setState(() => _pageStateReady = true);
+          }
         }),
       );
     } else {
@@ -562,6 +557,7 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
     if (!mounted) return;
     _syncSession();
     if (_store.list != null) {
+      _appsStore.keepApps(_store.instances.map((row) => row['index'] as int));
       final l10n = AppLocalizations.of(context);
       if (_draft.tendDraft(l10n)) {
         _pane.openPane(const ClassicPaneLocation(kind: 'new', field: 'why'));
@@ -570,7 +566,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
     _multi.syncWithStore();
     _pane.syncWithStore();
     _zoom.syncWithStore();
-    setState(() {});
   }
 
   Future<void> _onWatchedJob(Json job) async {
@@ -1417,7 +1412,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
               listenable: Listenable.merge([
                 _store,
                 _edits,
-                _notices,
                 _batch,
                 _appsStore,
                 _draft,
@@ -1426,7 +1420,6 @@ class _ClassicShellWidgetState extends State<ClassicShellWidget>
                 _zoom,
                 _arrange,
                 _menu,
-                _statusLine,
               ]),
               builder: (context, _) {
                 final connected = widget.manager.connected;
