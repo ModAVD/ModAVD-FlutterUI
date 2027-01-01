@@ -801,37 +801,11 @@ extension InstancePage on ShellState {
         ? c['show_window_fps'] as bool
         : null;
     var windowFps = initialWindowFps;
+    final initialHostGpu = normalizeHostGpu(c);
+    var hostGpu = initialHostGpu;
+    bool showHostGpu() => identical(session, m.sessionKey) && m.hostGpuVisible;
     final device = item['engine'] == 'next' ? DeviceDraft.from(item) : null;
-    Map<String, String>? hostGpuChoices;
-    if (m.info['host_gpu_supported'] == true) {
-      try {
-        final gpuData = await backend.get('/host-gpus');
-        if (gpuData['supported'] == true) {
-          final map = <String, String>{'auto': strings.automatic};
-          for (final dev in rows(gpuData['devices'])) {
-            final key = val(dev['key']);
-            if (key.isNotEmpty) {
-              map[key] = val(dev['name'], key);
-            }
-          }
-          final savedGpu = val(c['host_gpu']);
-          if (savedGpu.isNotEmpty &&
-              savedGpu != 'auto' &&
-              !map.containsKey(savedGpu)) {
-            map[savedGpu] = savedGpu;
-          }
-          if (map.length > 1) hostGpuChoices = map;
-        }
-      } catch (_) {
-        // GPU list is optional; proceed without blocking instance settings.
-      }
-      if (!mounted ||
-          chosen != index ||
-          detailTab != DeviceTab.configuration ||
-          m.sessionKey != session) {
-        return;
-      }
-    }
+    unawaited(m.ensureHostGpus(revalidate: true));
     final canvas = DisplaySize.fromConfig(c);
     final values = await form(
       strings.instanceSettingsTitle(strings.instanceLabel(item)),
@@ -933,13 +907,6 @@ extension InstancePage on ShellState {
           initial: val(item['boss_key']),
           shortcut: true,
         ),
-        if (hostGpuChoices != null)
-          Field(
-            'host_gpu',
-            strings.hostGpu,
-            initial: val(c['host_gpu'], 'auto'),
-            choices: hostGpuChoices,
-          ),
         if (item['engine'] == 'next' && c['next_translator'] != null)
           Field(
             'next_translator',
@@ -1050,17 +1017,34 @@ extension InstancePage on ShellState {
         onWindowFps: (value) => update(() => windowFps = value),
         smartMemory: smartMemory,
         onSmartMemory: (value) => update(() => smartMemory = value),
-        advanced: device == null
+        advanced: device == null && !showHostGpu()
             ? null
-            : (row) => DeviceOptionsPanel(
-                key: ObjectKey(target),
-                read: () => runZoned(
-                  () => backend.get('$route/device-options'),
-                  zoneValues: {Backend.pageReadCancellation: _paneAbort.future},
-                ),
-                draft: device,
-                update: update,
-                row: row,
+            : (row) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (device != null)
+                    DeviceOptionsPanel(
+                      key: ObjectKey(target),
+                      read: () => runZoned(
+                        () => backend.get('$route/device-options'),
+                        zoneValues: {
+                          Backend.pageReadCancellation: _paneAbort.future,
+                        },
+                      ),
+                      draft: device,
+                      update: update,
+                      row: row,
+                    ),
+                  if (showHostGpu())
+                    HostGpuSetting(
+                      row: row,
+                      manager: m,
+                      selected: hostGpu,
+                      onChanged: (value) => update(() => hostGpu = value),
+                      onRetry: () =>
+                          unawaited(m.ensureHostGpus(revalidate: true)),
+                    ),
+                ],
               ),
       ),
       performanceChanges: () => {
@@ -1072,6 +1056,7 @@ extension InstancePage on ShellState {
           'show_window_fps': windowFps,
         if (smartMemory != null && smartMemory != initialSmartMemory)
           'smart_memory_optimization': smartMemory,
+        if (hostGpu != initialHostGpu && showHostGpu()) 'host_gpu': hostGpu,
       },
       wide: true,
       changes: true,

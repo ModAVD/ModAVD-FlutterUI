@@ -15,9 +15,11 @@ export 'application/manager_actions.dart';
 import 'domain/manager_launch.dart';
 import 'domain/manager_update.dart';
 import 'domain/instance_state.dart';
+import 'domain/host_gpu.dart';
 import 'domain/jobs.dart';
 import 'transport/view_preference.dart';
 export 'domain/engine_resources.dart';
+export 'domain/host_gpu.dart';
 export 'domain/jobs.dart';
 export 'domain/proxy_state.dart';
 export 'domain/instance_state.dart';
@@ -143,6 +145,20 @@ class Manager extends ChangeNotifier implements GallerySource {
   Json info = {}, proxy = {}, listSnapshot = {};
   UpdateStatus? update;
   Json get root => obj(info['root']);
+  bool get hostGpuSupported => info['host_gpu_supported'] == true;
+  HostGpuCatalog? hostGpus;
+  Object? hostGpuIssue;
+  bool hostGpuLoading = false;
+  bool _hostGpuUnsupported = false;
+  DateTime? _hostGpuCheckedAt;
+  Future<void>? _hostGpuRefresh;
+
+  // Only a short debounce for reopening the editor, not a cache lifetime.
+  @visibleForTesting
+  Duration hostGpuRefreshInterval = const Duration(seconds: 30);
+
+  bool get hostGpuVisible =>
+      hostGpuSupported && !_hostGpuUnsupported && hostGpus?.supported != false;
   @override
   String get installationRoot => val(root['root']);
   String? get connectedRoot => _connectedRoot;
@@ -454,6 +470,7 @@ class Manager extends ChangeNotifier implements GallerySource {
     proxy = {};
     instances = [];
     jobs = [];
+    _resetHostGpus();
     themeColor.value = '';
     lastAppsChangedIndex = null;
     _structuredLogs.clear();
@@ -476,6 +493,7 @@ class Manager extends ChangeNotifier implements GallerySource {
     logRevision.dispose();
     _explorerRevision.dispose();
     viewSuspended.dispose();
+    _resetHostGpus();
     _api?.close();
     _api = null;
     super.dispose();
@@ -559,6 +577,95 @@ class Manager extends ChangeNotifier implements GallerySource {
   }
 
   Future<void> refresh() => _refresh();
+
+  void _resetHostGpus() {
+    hostGpus = null;
+    hostGpuIssue = null;
+    hostGpuLoading = false;
+    _hostGpuUnsupported = false;
+    _hostGpuCheckedAt = null;
+    _hostGpuRefresh = null;
+  }
+
+  /// Refresh the host-level catalog without clearing the last good one.
+  /// Concurrent callers share one request. Reopening the editor passes
+  /// [revalidate] and silently refreshes after [hostGpuRefreshInterval];
+  /// the backend owns its longer cache.
+  Future<void> ensureHostGpus({bool revalidate = false}) {
+    if (!connected || !hostGpuVisible) return Future<void>.value();
+    final active = _hostGpuRefresh;
+    if (active != null) return active;
+    final cached = hostGpus;
+    if (cached != null && cached.supported) {
+      if (!revalidate) return Future<void>.value();
+      final checked = _hostGpuCheckedAt;
+      if (checked != null &&
+          DateTime.now().difference(checked) < hostGpuRefreshInterval) {
+        return Future<void>.value();
+      }
+    }
+    final backend = api;
+    final epoch = _epoch;
+    final first = cached == null || !cached.supported;
+    if (first) {
+      hostGpuLoading = true;
+      hostGpuIssue = null;
+    }
+    _hostGpuCheckedAt = DateTime.now();
+    final request = _loadHostGpus(backend, epoch);
+    _hostGpuRefresh = request;
+    if (first) notifyListeners(explorer: false);
+    return request;
+  }
+
+  bool _hostGpuCurrent(Backend backend, int epoch) =>
+      epoch == _epoch && connected && identical(backend, api);
+
+  Future<void> _loadHostGpus(Backend backend, int epoch) async {
+    try {
+      final response = await backend.get('/host-gpus');
+      if (!_hostGpuCurrent(backend, epoch)) return;
+      final catalog = HostGpuCatalog.read(response);
+      if (catalog == null) {
+        throw const Problem.local(ManagerFault.invalidJsonResponse);
+      }
+      if (catalog.supported) {
+        hostGpus = catalog;
+        hostGpuIssue = null;
+      } else {
+        _hideHostGpus();
+      }
+    } on Problem catch (error) {
+      if (!_hostGpuCurrent(backend, epoch)) return;
+      if (error.status == 404 || error.status == 405) {
+        _hideHostGpus();
+      } else if (hostGpus?.supported == true) {
+        hostGpuIssue = null;
+      } else {
+        hostGpuIssue = error;
+      }
+    } catch (error) {
+      if (!_hostGpuCurrent(backend, epoch)) return;
+      if (hostGpus?.supported == true) {
+        hostGpuIssue = null;
+      } else {
+        hostGpuIssue = error;
+      }
+    } finally {
+      if (_hostGpuCurrent(backend, epoch)) {
+        hostGpuLoading = false;
+        _hostGpuRefresh = null;
+        notifyListeners(explorer: false);
+      }
+    }
+  }
+
+  void _hideHostGpus() {
+    _hostGpuUnsupported = true;
+    hostGpus = null;
+    hostGpuIssue = null;
+    hostGpuLoading = false;
+  }
 
   Future<void> _refresh({bool publish = true}) async {
     final b = api;
@@ -693,6 +800,7 @@ class Manager extends ChangeNotifier implements GallerySource {
               return null;
             }
             final previous = _api;
+            _resetHostGpus();
             _api = candidate;
             info = header;
             expired = false;
@@ -838,6 +946,7 @@ class Manager extends ChangeNotifier implements GallerySource {
               return;
             }
             final previous = _api;
+            _resetHostGpus();
             _api = candidate;
             active = candidate;
             info = header;

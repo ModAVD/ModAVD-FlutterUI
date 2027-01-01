@@ -5158,6 +5158,42 @@ abstract class AppLocalizations {
   /// **'Host GPU'**
   String get hostGpu;
 
+  /// No description provided for @hostGpuHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the physical host GPU for this instance. Applies only on the next boot; it does not switch live.'**
+  String get hostGpuHint;
+
+  /// No description provided for @hostGpuLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading host GPUs…'**
+  String get hostGpuLoading;
+
+  /// No description provided for @hostGpuNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No physical host GPUs are available.'**
+  String get hostGpuNone;
+
+  /// No description provided for @hostGpuProbeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read host GPUs: {error}'**
+  String hostGpuProbeFailed(String error);
+
+  /// No description provided for @hostGpuLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load host GPUs.'**
+  String get hostGpuLoadFailed;
+
+  /// No description provided for @hostGpuSavedUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved GPU (currently unavailable)'**
+  String get hostGpuSavedUnavailable;
+
   /// No description provided for @nextTranslator.
   ///
   /// In en, this message translates to:

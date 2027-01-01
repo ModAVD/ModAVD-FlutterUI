@@ -2727,6 +2727,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostGpu => '宿主机显卡';
 
   @override
+  String get hostGpuHint => '按实例选择宿主机物理显卡；下次启动生效，不会热切换。';
+
+  @override
+  String get hostGpuLoading => '正在读取宿主机显卡…';
+
+  @override
+  String get hostGpuNone => '未检测到可用的宿主机物理显卡。';
+
+  @override
+  String hostGpuProbeFailed(String error) {
+    return '无法读取宿主机显卡：$error';
+  }
+
+  @override
+  String get hostGpuLoadFailed => '暂时无法读取宿主机显卡列表。';
+
+  @override
+  String get hostGpuSavedUnavailable => '已保存的显卡（当前不可用）';
+
+  @override
   String get nextTranslator => 'ARM 转译层';
 
   @override

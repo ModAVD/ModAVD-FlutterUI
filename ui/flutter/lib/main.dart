@@ -51,6 +51,7 @@ import 'domain/instance_target.dart' as presets show resolutionChoices;
 import 'domain/display_size.dart';
 import 'domain/device_options.dart';
 import 'features/instances/device_options_panel.dart';
+import 'features/instances/host_gpu_setting.dart';
 import 'domain/manager_launch.dart';
 import 'transport/view_preference.dart';
 import 'features/instances/instance_visuals.dart';

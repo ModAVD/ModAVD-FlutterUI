@@ -13,6 +13,8 @@ import 'package:modavd_fluent/main.dart';
 import 'package:modavd_fluent/live_viewer.dart';
 import 'package:modavd_fluent/domain/instance_target.dart';
 import 'package:modavd_fluent/domain/device_options.dart';
+import 'package:modavd_fluent/features/instances/host_gpu_setting.dart';
+import 'package:modavd_fluent/performance.dart';
 import 'package:modavd_fluent/presentation/manager_combo_box.dart';
 import 'package:modavd_fluent/presentation/editor_session.dart';
 import 'package:modavd_fluent/presentation/navigation.dart';
@@ -83,6 +85,15 @@ class _Loopback extends Backend {
   };
   Json? deviceOptions;
   int deviceReads = 0;
+  int hostGpuReads = 0;
+  Json hostGpuResponse = {
+    'supported': true,
+    'devices': [
+      {'key': 'vk:test:first', 'name': 'First GPU'},
+    ],
+  };
+  final hostGpuQueue = <Completer<Json>>[];
+  Json instancePatchResponse = {};
   final writes = <(String, Object?, Json?)>[];
   Completer<Json> response = Completer<Json>();
   @override
@@ -103,6 +114,11 @@ class _Loopback extends Backend {
     if (method == 'GET' && route == '/components') {
       return Future.value(<String, dynamic>{'components': []});
     }
+    if (method == 'GET' && route == '/host-gpus') {
+      hostGpuReads++;
+      if (hostGpuQueue.isNotEmpty) return hostGpuQueue.removeAt(0).future;
+      return Future.value(hostGpuResponse);
+    }
     if (method == 'POST' && route == '/instances') {
       writes.add((method, body, query));
       return Future.value(task(8, 'done', kind: 'create', index: 0));
@@ -122,7 +138,7 @@ class _Loopback extends Backend {
     }
     if (method == 'PATCH' && route == '/instances/2') {
       writes.add((method, body, query));
-      return Future.value(<String, dynamic>{});
+      return Future.value(instancePatchResponse);
     }
     if (method != 'POST' ||
         !{'/instances/2/start', '/jobs/j7/cancel'}.contains(route)) {
@@ -1720,6 +1736,326 @@ void main() {
         manager.api.close();
         manager.dispose();
       }
+    },
+  );
+
+  test(
+    'host GPU refresh is single-flight and keeps the last catalog while revalidating',
+    () async {
+      final manager = _Session();
+      manager.info = {'host_gpu_supported': true};
+      manager.hostGpuRefreshInterval = Duration.zero;
+      addTearDown(manager.api.close);
+
+      final firstGate = Completer<Json>();
+      manager.api.hostGpuQueue.add(firstGate);
+      final first = manager.ensureHostGpus();
+      final same = manager.ensureHostGpus();
+      expect(identical(first, same), isTrue);
+      expect(manager.api.hostGpuReads, 1);
+      expect(manager.hostGpuLoading, isTrue);
+
+      firstGate.complete({
+        'supported': true,
+        'devices': [
+          {'key': 'vk:old', 'name': 'Old GPU'},
+        ],
+      });
+      await first;
+      expect(manager.hostGpuLoading, isFalse);
+      expect(manager.hostGpus?.devices.single.name, 'Old GPU');
+
+      manager.hostGpuRefreshInterval = const Duration(hours: 1);
+      await manager.ensureHostGpus(revalidate: true);
+      expect(manager.api.hostGpuReads, 1);
+      manager.hostGpuRefreshInterval = Duration.zero;
+
+      final refreshGate = Completer<Json>();
+      manager.api.hostGpuQueue.add(refreshGate);
+      final refresh = manager.ensureHostGpus(revalidate: true);
+      final shared = manager.ensureHostGpus(revalidate: true);
+      expect(identical(refresh, shared), isTrue);
+      expect(manager.api.hostGpuReads, 2);
+      expect(manager.hostGpuLoading, isFalse);
+      expect(manager.hostGpus?.devices.single.name, 'Old GPU');
+
+      refreshGate.complete({
+        'supported': true,
+        'devices': [
+          {'key': 'vk:new', 'name': 'New GPU'},
+        ],
+      });
+      await refresh;
+      expect(manager.hostGpus?.devices.single.name, 'New GPU');
+      expect(manager.hostGpus?.error, isEmpty);
+
+      final failGate = Completer<Json>();
+      manager.api.hostGpuQueue.add(failGate);
+      final failing = manager.ensureHostGpus(revalidate: true);
+      failGate.completeError(const Problem('offline', 503));
+      await failing;
+      expect(manager.hostGpus?.devices.single.name, 'New GPU');
+      expect(manager.hostGpuIssue, isNull);
+      expect(manager.hostGpuVisible, isTrue);
+      expect(manager.hostGpuLoading, isFalse);
+    },
+  );
+
+  test(
+    'host GPU failures retry, unsupported responses hide, and disconnect discards work',
+    () async {
+      for (final status in [404, 405]) {
+        final manager = _Session();
+        manager.info = {'host_gpu_supported': true};
+        final gate = Completer<Json>();
+        manager.api.hostGpuQueue.add(gate);
+        final pending = manager.ensureHostGpus();
+        gate.completeError(Problem('missing host-gpus', status));
+        await pending;
+        expect(manager.hostGpuVisible, isFalse);
+        expect(manager.hostGpuIssue, isNull);
+        expect(manager.hostGpus, isNull);
+        await manager.ensureHostGpus(revalidate: true);
+        expect(manager.api.hostGpuReads, 1);
+        manager.api.close();
+        manager.dispose();
+      }
+
+      final unsupported = _Session();
+      unsupported.info = {'host_gpu_supported': true};
+      unsupported.api.hostGpuResponse = {'supported': false, 'devices': []};
+      await unsupported.ensureHostGpus();
+      expect(unsupported.hostGpuVisible, isFalse);
+      expect(unsupported.hostGpuIssue, isNull);
+      expect(unsupported.hostGpus, isNull);
+      unsupported.api.close();
+      unsupported.dispose();
+
+      final retry = _Session();
+      retry.info = {'host_gpu_supported': true};
+      final failGate = Completer<Json>();
+      retry.api.hostGpuQueue.add(failGate);
+      final failed = retry.ensureHostGpus();
+      failGate.completeError(const Problem('offline', 503));
+      await failed;
+      expect(retry.hostGpuVisible, isTrue);
+      expect(retry.hostGpuIssue, isA<Problem>());
+      expect(retry.hostGpuLoading, isFalse);
+      retry.api.hostGpuResponse = {
+        'supported': true,
+        'devices': [
+          {'key': 'vk:retry', 'name': 'Retry GPU'},
+        ],
+      };
+      await retry.ensureHostGpus(revalidate: true);
+      expect(retry.hostGpuIssue, isNull);
+      expect(retry.hostGpus?.devices.single.name, 'Retry GPU');
+      expect(retry.api.hostGpuReads, 2);
+
+      final stale = _Session();
+      stale.info = {'host_gpu_supported': true};
+      final staleGate = Completer<Json>();
+      stale.api.hostGpuQueue.add(staleGate);
+      final pending = stale.ensureHostGpus();
+      expect(stale.hostGpuLoading, isTrue);
+      stale.disconnect();
+      expect(stale.hostGpus, isNull);
+      expect(stale.hostGpuIssue, isNull);
+      expect(stale.hostGpuLoading, isFalse);
+      expect(stale.hostGpuVisible, isFalse);
+      staleGate.complete({
+        'supported': true,
+        'devices': [
+          {'key': 'vk:stale', 'name': 'Stale GPU'},
+        ],
+      });
+      await pending;
+      expect(stale.hostGpus, isNull);
+      expect(stale.hostGpuVisible, isFalse);
+      stale.api.close();
+      stale.dispose();
+      retry.api.close();
+      retry.dispose();
+    },
+  );
+
+  testWidgets(
+    'host GPU loads without blocking the editor and saves through the shared PATCH',
+    (t) async {
+      final manager = _Session();
+      manager.info = {'host_gpu_supported': true};
+      manager.hostGpuRefreshInterval = Duration.zero;
+      final pending = Completer<Json>();
+      manager.api.hostGpuQueue.add(pending);
+      manager.api.hostGpuResponse = {
+        'supported': true,
+        'devices': [
+          {'key': 'vk:nvidia:4070', 'name': 'RTX 4070'},
+          {'key': 'vk:amd:7800', 'name': 'RX 7800'},
+        ],
+      };
+      manager.api.instancePatchResponse = {
+        'applies_next_boot': true,
+        'applied': {'host_gpu': 'vk:nvidia:4070'},
+      };
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      expect(manager.api.hostGpuReads, 1);
+      expect(find.byType(HostGpuSetting), findsNothing);
+
+      final advanced = find.text(shell.strings.advanced);
+      await t.ensureVisible(advanced);
+      await t.pumpAndSettle();
+      await t.tap(advanced);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('host_gpu')), findsOneWidget);
+      expect(find.text(shell.strings.hostGpuLoading), findsOneWidget);
+
+      pending.complete(manager.api.hostGpuResponse);
+      await t.pump();
+      await t.pumpAndSettle();
+      expect(find.text(shell.strings.hostGpuLoading), findsNothing);
+      await pick(t, 'host_gpu', 'RTX 4070');
+      expect(manager.api.writes, isEmpty);
+
+      final save = find.text(shell.strings.save);
+      await t.ensureVisible(save);
+      await t.pumpAndSettle();
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$1, 'PATCH');
+      expect(manager.api.writes.single.$2, {'host_gpu': 'vk:nvidia:4070'});
+      expect(shell.message, shell.strings.savedNextBoot);
+
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a saved host GPU can be switched back to automatic with the same save action',
+    (t) async {
+      final manager = _Session();
+      manager.info = {'host_gpu_supported': true};
+      manager.api.current = {
+        ...manager.api.current,
+        'config': {'host_gpu': 'vk:test:first'},
+      };
+      manager.instances = [manager.api.current];
+      manager.api.instancePatchResponse = {'applies_next_boot': true};
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      await toggleAdvanced(t, shell);
+      expect(find.text('First GPU'), findsOneWidget);
+      await pick(t, 'host_gpu', shell.strings.automatic);
+      expect(manager.api.writes, isEmpty);
+      final save = find.text(shell.strings.save);
+      await t.ensureVisible(save);
+      await t.pumpAndSettle();
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(manager.api.writes.single.$1, 'PATCH');
+      expect(manager.api.writes.single.$2, {'host_gpu': 'auto'});
+      expect(shell.message, shell.strings.savedNextBoot);
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'legacy info hides host GPU in Advanced without a request or extra advanced block',
+    (t) async {
+      final manager = _Session();
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      await toggleAdvanced(t, shell);
+      expect(manager.api.hostGpuReads, 0);
+      expect(find.byType(HostGpuSetting), findsNothing);
+      expect(find.byKey(const ValueKey('host_gpu')), findsNothing);
+      expect(find.byKey(const ValueKey('resolution')), findsOneWidget);
+      expect(
+        t.widget<PerformancePicker>(find.byType(PerformancePicker)).advanced,
+        isNull,
+      );
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a 404 after capability advertising hides the Advanced row without an error',
+    (t) async {
+      final manager = _Session();
+      manager.info = {'host_gpu_supported': true};
+      final pending = Completer<Json>();
+      manager.api.hostGpuQueue.add(pending);
+      addTearDown(manager.api.close);
+      await t.pumpWidget(Launcher(manager: manager));
+      await t.pumpAndSettle();
+      final shell = t.state<ShellState>(find.byType(Shell));
+      shell.openInstance(2);
+      await t.pumpAndSettle();
+      shell.redraw(() => shell.detailTab = DeviceTab.configuration);
+      final operation = shell.editInstance(manager.instances.single);
+      await t.pumpAndSettle();
+      final advanced = find.text(shell.strings.advanced);
+      await t.ensureVisible(advanced);
+      await t.pumpAndSettle();
+      await t.tap(advanced);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(HostGpuSetting), findsOneWidget);
+      expect(find.text(shell.strings.hostGpuLoading), findsOneWidget);
+
+      pending.completeError(const Problem('not found', 404));
+      await t.pump();
+      await t.pumpAndSettle();
+      expect(manager.hostGpuVisible, isFalse);
+      expect(manager.hostGpuIssue, isNull);
+      expect(find.byType(HostGpuSetting), findsNothing);
+      expect(find.byKey(const ValueKey('host_gpu')), findsNothing);
+      expect(find.text(shell.strings.hostGpuLoadFailed), findsNothing);
+      expect(find.byKey(const ValueKey('resolution')), findsOneWidget);
+      expect(
+        t.widget<PerformancePicker>(find.byType(PerformancePicker)).advanced,
+        isNull,
+      );
+      shell.go(0);
+      await t.pumpAndSettle();
+      await operation;
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(t.takeException(), isNull);
     },
   );
 }

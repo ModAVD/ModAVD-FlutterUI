@@ -284,10 +284,13 @@ void main() {
             res.write(
               jsonEncode({
                 'api_version': 1,
+                'host_gpu_supported': true,
                 'version': '1.8.0',
                 'root': {'root': root},
               }),
             );
+          case '/api/host-gpus':
+            res.write('{"supported":true,"devices":[],"error":"probe failed"}');
           case '/api/instances':
             res.write(jsonEncode({'instances': []}));
           case '/api/jobs':
@@ -323,10 +326,13 @@ void main() {
             res.write(
               jsonEncode({
                 'api_version': 1,
+                'host_gpu_supported': true,
                 'version': '1.9.0',
                 'root': {'root': root},
               }),
             );
+          case '/api/host-gpus':
+            res.write('{"supported":true,"devices":[]}');
           case '/api/instances':
             res.write(
               jsonEncode({
@@ -382,6 +388,8 @@ void main() {
       await live1.future.timeout(const Duration(seconds: 3));
       manager.removeListener(onLive1);
       expect(manager.info['version'], '1.8.0');
+      await manager.ensureHostGpus();
+      expect(manager.hostGpus?.error, 'probe failed');
 
       // Simulate manager update restart: old server drops stream and rotates to server2.
       rotated = true;
@@ -400,6 +408,9 @@ void main() {
 
       expect(manager.expired, isFalse);
       expect(manager.instances.single['title'], 'Rotated');
+      expect(manager.hostGpus, isNull);
+      await manager.ensureHostGpus(revalidate: true);
+      expect(manager.hostGpus?.error, isEmpty);
       await s2Feed?.close();
     },
   );

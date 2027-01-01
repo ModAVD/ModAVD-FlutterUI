@@ -2937,6 +2937,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hostGpu => 'Host GPU';
 
   @override
+  String get hostGpuHint =>
+      'Choose the physical host GPU for this instance. Applies only on the next boot; it does not switch live.';
+
+  @override
+  String get hostGpuLoading => 'Loading host GPUs…';
+
+  @override
+  String get hostGpuNone => 'No physical host GPUs are available.';
+
+  @override
+  String hostGpuProbeFailed(String error) {
+    return 'Could not read host GPUs: $error';
+  }
+
+  @override
+  String get hostGpuLoadFailed => 'Could not load host GPUs.';
+
+  @override
+  String get hostGpuSavedUnavailable => 'Saved GPU (currently unavailable)';
+
+  @override
   String get nextTranslator => 'ARM translator';
 
   @override

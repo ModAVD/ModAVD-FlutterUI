@@ -1547,6 +1547,19 @@
   "usageStatistics": "Usage statistics",
   "usageStatisticsHint": "Report anonymous boot counts to help improve ModAVD compatibility.",
   "hostGpu": "Host GPU",
+  "hostGpuHint": "Choose the physical host GPU for this instance. Applies only on the next boot; it does not switch live.",
+  "hostGpuLoading": "Loading host GPUs…",
+  "hostGpuNone": "No physical host GPUs are available.",
+  "hostGpuProbeFailed": "Could not read host GPUs: {error}",
+  "@hostGpuProbeFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "hostGpuLoadFailed": "Could not load host GPUs.",
+  "hostGpuSavedUnavailable": "Saved GPU (currently unavailable)",
   "nextTranslator": "ARM translator",
   "frameGeneration": "Frame generation (experimental)",
   "frameMultiplier": "Frame multiplier",
